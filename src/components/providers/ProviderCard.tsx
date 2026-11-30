@@ -1,19 +1,13 @@
 import { useMemo, useState, useEffect } from "react";
-import {
-  AlertTriangle,
-  GripVertical,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
+import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useQuery, type QueryKey } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import type {
   DraggableAttributes,
   DraggableSyntheticListeners,
 } from "@dnd-kit/core";
 import type { Provider } from "@/types";
 import type { AppId } from "@/lib/api";
-import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
 import { HoverTip } from "@/components/ui/hover-tip";
@@ -40,8 +34,6 @@ import {
 import { useQuotaPlan } from "@/lib/query/accountPlans";
 import type { CopilotQuota } from "@/lib/query/copilot";
 import KimiAccountQuotaFooter from "@/components/KimiAccountQuotaFooter";
-import CodebuddyAccountQuotaFooter from "@/components/CodebuddyAccountQuotaFooter";
-import { codebuddyRegion } from "@/components/providers/forms/CodebuddyLogin";
 import { PROVIDER_TYPES, TEMPLATE_TYPES } from "@/config/constants";
 import {
   extractCodexExperimentalBearerToken,
@@ -67,6 +59,14 @@ import { resolveProviderIcon } from "@/utils/providerIcon";
 import { isWorkBuddyOfficial } from "@/components/providers/workbuddyOfficial";
 import { WorkBuddyOfficialAccountLine } from "@/components/providers/WorkBuddyOfficialAccountLine";
 import { WorkBuddyQuotaFooter } from "@/components/providers/WorkBuddyQuotaFooter";
+import {
+  AgyOfficialSubtitle,
+  CodebuddyOfficialAccountLine,
+  CodebuddyOfficialQuota,
+  CodexOauthAccountLine,
+  CopilotAccountSubtitle,
+  XaiAccountSubtitle,
+} from "./ProviderCardAccountLines";
 import { ProviderCardActions } from "./ProviderCardActions";
 import {
   terminalAvailable,
@@ -74,6 +74,7 @@ import {
   terminalNeedsRoute,
 } from "./OpenTerminalDialog";
 import type { CardChip, CardPresentation, CardTone } from "./presentation";
+import { agyGatewayFromSettings, agyModelIds } from "./forms/AgyGatewayFields";
 import { appHas } from "@/config/appSpecs";
 
 const copilotPlan = (data: unknown) => (data as CopilotQuota).plan;
@@ -204,9 +205,23 @@ function extractCopilotSummary(provider: Provider): string | null {
   return model || baseUrl || null;
 }
 
-/** Antigravity 卡片直接显示当前模型，省得进编辑才知道。 */
+/**
+ * Antigravity 卡片直接显示模型，省得进编辑才知道。Key 卡写的是网关：显示网关的默认模型
+ * （多个时带 +N），没填模型 ID 时 agy 向地址取列表，返回 null 让副标题回落成地址。旧卡
+ * `config.model.name` / `GEMINI_MODEL` 里的显示名网关不认，只对官方登录卡有意义。
+ */
 function extractAgyModel(provider: Provider): string | null {
   const config = provider.settingsConfig as Record<string, any>;
+  const apiKey = config?.env?.GEMINI_API_KEY;
+  if (
+    !isOfficialProvider(provider, "agy") &&
+    typeof apiKey === "string" &&
+    apiKey.trim()
+  ) {
+    const ids = agyModelIds(agyGatewayFromSettings(config));
+    if (ids.length === 0) return null;
+    return ids.length > 1 ? `${ids[0]} +${ids.length - 1}` : ids[0];
+  }
   const model = config?.config?.model?.name;
   if (typeof model === "string" && model.trim()) return model.trim();
   const envModel = config?.env?.GEMINI_MODEL;
@@ -253,55 +268,13 @@ export function ProviderCard({
     provider.meta,
     "codex_oauth",
   )?.trim();
-  const {
-    data: codexAuthStatus,
-    isSuccess: isCodexAuthStatusSuccess,
-    isError: isCodexAuthStatusError,
-  } = useQuery({
-    queryKey: ["managed-auth-status", "codex_oauth"],
-    queryFn: () => authApi.authGetStatus("codex_oauth"),
-    enabled: isCodexOauth,
-    staleTime: 30_000,
-  });
-  const managedCodexAccount = codexAuthStatus?.accounts.find(
-    (account) =>
-      account.id ===
-      (managedCodexAccountId ?? codexAuthStatus?.default_account_id),
-  );
   // CodeBuddy 官方登录卡：第二行写绑定的账号，右侧写这个号的套餐积分
   const isCodebuddyOfficial =
     appId === "codebuddy" && provider.category === "official";
   const codebuddyAccountId = isCodebuddyOfficial
     ? resolveManagedAccountId(provider.meta, "codebuddy_oauth")?.trim() || null
     : null;
-  const {
-    data: codebuddyAuthStatus,
-    isSuccess: isCodebuddyStatusSuccess,
-    isError: isCodebuddyStatusError,
-  } = useQuery({
-    queryKey: ["managed-auth-status", "codebuddy_oauth"],
-    queryFn: () => authApi.authGetStatus("codebuddy_oauth"),
-    enabled: isCodebuddyOfficial,
-    staleTime: 30_000,
-  });
-  const codebuddyAccount = codebuddyAuthStatus?.accounts.find(
-    (account) => account.id === codebuddyAccountId,
-  );
-  const codebuddyRegionLabel = (() => {
-    const region = codebuddyRegion(codebuddyAccount?.github_domain);
-    if (region === "mainland")
-      return t("authCenter.codebuddy.mainland", { defaultValue: "国内版" });
-    if (region === "global")
-      return t("authCenter.codebuddy.global", { defaultValue: "国际版" });
-    return codebuddyAccount?.github_domain || null;
-  })();
   const manualNote = provider.notes?.trim() || undefined;
-  const providerNameIncludesAccountLogin = Boolean(
-    managedCodexAccount?.login &&
-      (provider.name.trim() === managedCodexAccount.login ||
-        provider.name.trim() ===
-          `OpenAI Official (${managedCodexAccount.login})`),
-  );
 
   const { data: health } = useProviderHealth(
     provider.id,
@@ -407,21 +380,6 @@ export function ProviderCard({
         PROVIDER_TYPES.GITHUB_COPILOT,
       )?.trim() || undefined
     : undefined;
-  const { data: copilotAuthStatus, isSuccess: isCopilotAuthStatusSuccess } =
-    useQuery({
-      queryKey: ["managed-auth-status", "github_copilot"],
-      queryFn: () => authApi.authGetStatus("github_copilot"),
-      enabled: isCopilot,
-      staleTime: 30_000,
-    });
-  const copilotAccount = copilotAuthStatus?.accounts.find(
-    (account) =>
-      account.id ===
-      (copilotAccountId ?? copilotAuthStatus?.default_account_id),
-  );
-  const providerNameIncludesCopilotLogin = Boolean(
-    copilotAccount?.login && provider.name.includes(copilotAccount.login),
-  );
   // xAI OAuth (SuperGrok 反代)：额度经自管 OAuth token 自动显示，副标题同 Copilot / Codex OAuth 写账号
   const isXaiOauthProvider =
     provider.meta?.providerType === PROVIDER_TYPES.XAI_OAUTH;
@@ -433,27 +391,12 @@ export function ProviderCard({
         PROVIDER_TYPES.XAI_OAUTH,
       )?.trim() || undefined
     : undefined;
-  const { data: xaiAuthStatus, isSuccess: isXaiAuthStatusSuccess } = useQuery({
-    queryKey: ["managed-auth-status", "xai_oauth"],
-    queryFn: () => authApi.authGetStatus("xai_oauth"),
-    enabled: isXaiOauthProvider,
-    staleTime: 30_000,
-    // The proxy can expire an account and replace the default without an Auth
-    // Center mutation. Keep the subtitle and reauth badge in sync while open.
-    refetchInterval: 15_000,
-  });
-  const xaiAccount = xaiAuthStatus?.accounts.find(
-    (account) =>
-      account.id === (xaiAccountId ?? xaiAuthStatus?.default_account_id),
-  );
-  const providerNameIncludesXaiLogin = Boolean(
-    xaiAccount?.login && provider.name.includes(xaiAccount.login),
-  );
-  // 支持 agy 切号的平台上，Antigravity 官方卡查询所绑定账号的额度。
-  const agyBoundAccountId =
-    appId === "agy" && isOfficial && canSwitchAgyAccount()
-      ? resolveManagedAccountId(provider.meta, "agy_oauth")?.trim() || null
-      : null;
+  // 支持 agy 切号的平台上，Antigravity 官方卡查询所绑定账号的额度与在用状态（由条件挂载的子组件订阅缓存）。
+  const canShowAgyAccount =
+    appId === "agy" && isOfficial && canSwitchAgyAccount();
+  const agyBoundAccountId = canShowAgyAccount
+    ? resolveManagedAccountId(provider.meta, "agy_oauth")?.trim() || null
+    : null;
   // 副标题末尾的套餐：读右边额度那个查询的缓存（键和各额度 footer 一致），额度查到才有。
   // Claude 官方卡另有写法（claudeDefaultPlanLabel / ClaudeBoundAccountLine）
   const quotaPlanKey: QueryKey | null = isCopilot
@@ -504,10 +447,10 @@ export function ProviderCard({
   // 获取用量数据以判断是否有多套餐，按用户配置刷新，不依赖供应商启用状态。
   const autoQueryInterval = provider.meta?.usage_script?.autoQueryInterval ?? 0;
 
-  // 脚本用量只在「已启用 + 非官方 + 非官方订阅模板」时才查询；展开判定必须复用同一谓词，
+  // Copilot 额度由专用 footer 查询；展开判定必须复用脚本查询谓词，
   // 因为禁用的 React Query observer 仍会返回同 key 的旧缓存。
   const scriptUsageActive =
-    usageEnabled && !isOfficial && !isOfficialSubscriptionUsage;
+    usageEnabled && !isOfficial && !isOfficialSubscriptionUsage && !isCopilot;
   const { data: usage } = useUsageQuery(provider.id, appId, {
     enabled: scriptUsageActive,
     autoQueryInterval,
@@ -540,6 +483,64 @@ export function ProviderCard({
     }
     onOpenWebsite(displayUrl);
   };
+
+  const defaultUrlSubtitle =
+    displayUrl && subtitlePlan ? (
+      <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
+        <button
+          type="button"
+          onClick={handleOpenWebsite}
+          className={cn(
+            "inline-flex min-w-0 items-center overflow-hidden text-start",
+            isClickableUrl
+              ? "cursor-pointer decoration-border-strong underline-offset-[3px] hover:underline"
+              : "cursor-default",
+          )}
+          title={displayUrl}
+          disabled={!isClickableUrl}
+        >
+          <span className="min-w-0 truncate">{displayUrl}</span>
+        </button>
+        {planSuffix()}
+      </div>
+    ) : displayUrl ? (
+      <button
+        type="button"
+        onClick={handleOpenWebsite}
+        className={cn(
+          "mt-0.5 inline-flex max-w-full items-center overflow-hidden text-start text-caption text-fg-2",
+          isClickableUrl
+            ? "cursor-pointer decoration-border-strong underline-offset-[3px] hover:underline"
+            : "cursor-default",
+        )}
+        title={displayUrl}
+        disabled={!isClickableUrl}
+      >
+        <span className="min-w-0 truncate">{displayUrl}</span>
+      </button>
+    ) : null;
+  const xaiSubtitle = isXaiOauthProvider ? (
+    <XaiAccountSubtitle
+      providerName={provider.name}
+      accountId={xaiAccountId}
+      manualNote={manualNote}
+      planSuffix={planSuffix()}
+      fallback={defaultUrlSubtitle}
+    />
+  ) : (
+    defaultUrlSubtitle
+  );
+  const oauthSubtitle = isCopilot ? (
+    <CopilotAccountSubtitle
+      providerName={provider.name}
+      accountId={copilotAccountId}
+      manualNote={manualNote}
+      planSuffix={planSuffix()}
+      fallback={xaiSubtitle}
+    />
+  ) : (
+    xaiSubtitle
+  );
   return (
     <div
       className={cn(
@@ -604,140 +605,32 @@ export function ProviderCard({
           </div>
 
           {isCodebuddyOfficial ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              {codebuddyAccount ? (
-                <>
-                  <span
-                    className="min-w-0 truncate"
-                    title={manualNote ?? codebuddyAccount.login}
-                  >
-                    {manualNote ??
-                      [codebuddyAccount.login, codebuddyRegionLabel]
-                        .filter(Boolean)
-                        .join(" · ")}
-                  </span>
-                  {codebuddyAccount.requires_reauth && (
-                    <span className="inline-flex shrink-0 items-center gap-1 text-warning-text">
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      {t("authCenter.needsReauth", {
-                        defaultValue: "需要重新登录",
-                      })}
-                    </span>
-                  )}
-                </>
-              ) : isCodebuddyStatusError ? (
-                <span className="inline-flex min-w-0 items-center gap-1 text-warning-text">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {t("authCenter.codebuddy.statusLoadFailed", {
-                      defaultValue: "无法读取 CodeBuddy 账号，请重试。",
-                    })}
-                  </span>
-                </span>
-              ) : isCodebuddyStatusSuccess || !codebuddyAccountId ? (
-                <>
-                  <span className="inline-flex min-w-0 items-center gap-1 text-warning-text">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {codebuddyAccountId
-                        ? t("codebuddy.official.accountDeleted", {
-                            defaultValue: "账号已删除，请重新选择",
-                          })
-                        : t("codebuddy.official.unbound", {
-                            defaultValue: "还没有选择账号，请编辑卡片选择一个",
-                          })}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="shrink-0 text-body font-medium text-action-text hover:underline"
-                    onClick={() => onEdit(provider)}
-                  >
-                    {t("codex.chooseAccount", {
-                      defaultValue: "选择账号",
-                    })}
-                  </button>
-                </>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {t("codebuddy.official.statusLoading", {
-                    defaultValue: "正在读取账号…",
-                  })}
-                </span>
-              )}
-            </div>
+            <CodebuddyOfficialAccountLine
+              provider={provider}
+              accountId={codebuddyAccountId}
+              manualNote={manualNote}
+              onEdit={onEdit}
+            />
           ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
             <WorkBuddyOfficialAccountLine provider={provider} onEdit={onEdit} />
-          ) : codexOfficialIdentity === "native_login" || isCodexOauth ? (
+          ) : codexOfficialIdentity === "native_login" ? (
             <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              {codexOfficialIdentity === "native_login" ? (
-                <>
-                  <span className="min-w-0 truncate" title={manualNote}>
-                    {manualNote ??
-                      t("codex.followCodexLoginDescription", {
-                        defaultValue: "账号会随 Codex CLI 当前登录变化",
-                      })}
-                  </span>
-                  {planSuffix()}
-                </>
-              ) : managedCodexAccount ? (
-                <>
-                  <span
-                    className="min-w-0 truncate"
-                    title={manualNote ?? managedCodexAccount.login}
-                  >
-                    {manualNote ??
-                      (providerNameIncludesAccountLogin
-                        ? t("codex.openAiAccount", {
-                            defaultValue: "OpenAI 账号",
-                          })
-                        : managedCodexAccount.login)}
-                  </span>
-                  {planSuffix()}
-                  {managedCodexAccount.reauth_required && (
-                    <span className="inline-flex shrink-0 items-center gap-1 text-warning-text">
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      {t("codexOauth.reauthBadge", "需要重新登录")}
-                    </span>
-                  )}
-                </>
-              ) : isCodexAuthStatusError ? (
-                <span className="inline-flex min-w-0 items-center gap-1 text-warning-text">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {t("codex.accountStatusUnavailable", {
-                      defaultValue: "无法读取账号信息",
-                    })}
-                  </span>
-                </span>
-              ) : isCodexAuthStatusSuccess ? (
-                <>
-                  <span className="inline-flex min-w-0 items-center gap-1 text-sm text-warning-text">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {t("codex.boundAccountUnavailable", {
-                        defaultValue: "绑定的账号不可用",
-                      })}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="shrink-0 text-body font-medium text-action-text hover:underline"
-                    onClick={() => onEdit(provider)}
-                  >
-                    {t("codex.chooseAccount", {
-                      defaultValue: "选择账号",
-                    })}
-                  </button>
-                </>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {t("codex.accountLoading", {
-                    defaultValue: "正在加载账号…",
+              <span className="min-w-0 truncate" title={manualNote}>
+                {manualNote ??
+                  t("codex.followCodexLoginDescription", {
+                    defaultValue: "账号会随 Codex CLI 当前登录变化",
                   })}
-                </span>
-              )}
+              </span>
+              {planSuffix()}
             </div>
+          ) : isCodexOauth ? (
+            <CodexOauthAccountLine
+              provider={provider}
+              accountId={managedCodexAccountId}
+              manualNote={manualNote}
+              planSuffix={planSuffix()}
+              onEdit={onEdit}
+            />
           ) : grokBoundAccountId ? (
             <GrokBoundAccountLine
               accountId={grokBoundAccountId}
@@ -759,6 +652,13 @@ export function ProviderCard({
               note={manualNote}
               showPlan={usageEnabled}
             />
+          ) : canShowAgyAccount ? (
+            <AgyOfficialSubtitle
+              boundAccountId={agyBoundAccountId}
+              agyModel={agyModel}
+              planSuffix={planSuffix("-ms-0.5")}
+              fallback={oauthSubtitle}
+            />
           ) : agyModel ? (
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
               <span className="min-w-0 truncate" title={agyModel}>
@@ -766,90 +666,9 @@ export function ProviderCard({
               </span>
               {planSuffix("-ms-0.5")}
             </div>
-          ) : isCopilot && copilotAccount ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              <span
-                className="min-w-0 truncate"
-                title={manualNote ?? copilotAccount.login}
-              >
-                {manualNote ??
-                  (providerNameIncludesCopilotLogin
-                    ? t("copilot.githubAccount", {
-                        defaultValue: "GitHub 账号",
-                      })
-                    : copilotAccount.login)}
-              </span>
-              {planSuffix()}
-            </div>
-          ) : isCopilot && copilotAccountId && isCopilotAuthStatusSuccess ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-1 text-caption text-warning-text">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
-                {t("copilot.statusUnavailable", {
-                  defaultValue: "状态不可用",
-                })}
-              </span>
-            </div>
-          ) : isXaiOauth && xaiAccount ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              <span
-                className="min-w-0 truncate"
-                title={manualNote ?? xaiAccount.login}
-              >
-                {manualNote ??
-                  (providerNameIncludesXaiLogin
-                    ? t("xaiOauth.account")
-                    : xaiAccount.login)}
-              </span>
-              {planSuffix()}
-              {xaiAccount.requires_reauth && (
-                <span className="inline-flex shrink-0 items-center gap-1 text-warning-text">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {t("xaiOauth.reauthRequired")}
-                </span>
-              )}
-            </div>
-          ) : isXaiOauth && xaiAccountId && isXaiAuthStatusSuccess ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-1 text-caption text-warning-text">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
-                {t("copilot.statusUnavailable")}
-              </span>
-            </div>
-          ) : displayUrl && subtitlePlan ? (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-              <button
-                type="button"
-                onClick={handleOpenWebsite}
-                className={cn(
-                  "inline-flex min-w-0 items-center overflow-hidden text-start",
-                  isClickableUrl
-                    ? "cursor-pointer decoration-border-strong underline-offset-[3px] hover:underline"
-                    : "cursor-default",
-                )}
-                title={displayUrl}
-                disabled={!isClickableUrl}
-              >
-                <span className="min-w-0 truncate">{displayUrl}</span>
-              </button>
-              {planSuffix()}
-            </div>
-          ) : displayUrl ? (
-            <button
-              type="button"
-              onClick={handleOpenWebsite}
-              className={cn(
-                "mt-0.5 inline-flex max-w-full items-center overflow-hidden text-start text-caption text-fg-2",
-                isClickableUrl
-                  ? "cursor-pointer decoration-border-strong underline-offset-[3px] hover:underline"
-                  : "cursor-default",
-              )}
-              title={displayUrl}
-              disabled={!isClickableUrl}
-            >
-              <span className="min-w-0 truncate">{displayUrl}</span>
-            </button>
-          ) : null}
+          ) : (
+            oauthSubtitle
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
@@ -897,11 +716,7 @@ export function ProviderCard({
                 // 官方登录卡的额度按卡上绑定的账号查（只有 WorkBuddy 运行时当前账号能刷新）
                 <WorkBuddyQuotaFooter provider={provider} />
               ) : isCodebuddyOfficial ? (
-                codebuddyAccount && !codebuddyAccount.requires_reauth ? (
-                  <CodebuddyAccountQuotaFooter
-                    accountId={codebuddyAccount.id}
-                  />
-                ) : null
+                <CodebuddyOfficialQuota accountId={codebuddyAccountId} />
               ) : appId === "kimi" && isOfficial ? (
                 // 每张 Kimi 官方卡就是授权中心里的一个账号，额度按卡上那个号查
                 <KimiAccountQuotaFooter

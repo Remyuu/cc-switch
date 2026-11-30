@@ -13,6 +13,7 @@ export interface ConfigTransferResult {
   message: string;
   filePath?: string;
   backupId?: string;
+  warning?: string;
 }
 
 export interface WebDavTestResult {
@@ -29,6 +30,14 @@ export interface CodexUnifyHistoryRestoreResult {
 
 export interface WebDavSyncResult {
   status: string;
+}
+
+export interface AgyDesktopStatus {
+  supported: boolean;
+  installed: boolean;
+  version: string | null;
+  installPath: string | null;
+  dataDirExists: boolean;
 }
 
 export const settingsApi = {
@@ -107,6 +116,10 @@ export const settingsApi = {
     appId: AppId,
   ): Promise<{ exists: boolean; path: string }> {
     return await invoke("get_config_status", { app: appId });
+  },
+
+  async getAgyDesktopStatus(): Promise<AgyDesktopStatus> {
+    return await invoke("get_agy_desktop_status");
   },
 
   async openConfigFolder(appId: AppId): Promise<void> {

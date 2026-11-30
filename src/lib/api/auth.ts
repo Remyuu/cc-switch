@@ -138,9 +138,9 @@ export async function authLogout(
   });
 }
 
-/** 有没有正在运行的 agy：在跑的 agy 还用切换前的账号，续期时可能把旧登录写回去。 */
-export async function agyAccountIsRunning(): Promise<boolean> {
-  return invoke<boolean>("agy_account_is_running");
+/** 「添加账号」等待中再开一个跑 `agy` 的终端（不重置这次登录）。 */
+export async function agyAccountOpenLoginTerminal(): Promise<void> {
+  return invoke("agy_account_open_login_terminal");
 }
 
 /** WorkBuddy 桌面端这边的登录情况：在不在运行、有没有登录、认不认得出、收录过没有。 */
@@ -291,6 +291,8 @@ export interface CodebuddyQuota {
   total: number;
   remaining: number;
   used: number;
+  /** 还有剩余的各资源包各自什么时候到期，按到期先后排；null 表示这次没查到套餐明细 */
+  expiries: WorkBuddyCreditExpiry[] | null;
   error: string | null;
   queriedAt: number | null;
 }
