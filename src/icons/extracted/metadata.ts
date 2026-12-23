@@ -455,6 +455,13 @@ export const iconMetadata: Record<string, IconMetadata> = {
     keywords: ["zcode", "z.ai", "zhipu", "glm", "agent", "coding"],
     defaultColor: "#7C3AED",
   },
+  qoder: {
+    name: "qoder",
+    displayName: "Qoder",
+    category: "ai-provider",
+    keywords: ["qoder", "qodercli", "alibaba", "agent", "coding"],
+    defaultColor: "currentColor",
+  },
   teamorouter: {
     name: "teamorouter",
     displayName: "TeamoRouter",
@@ -814,6 +821,22 @@ export const iconMetadata: Record<string, IconMetadata> = {
     keywords: ["chatglm", "glm"],
     defaultColor: "#0F62FE",
   },
+  opendesign: {
+    name: "opendesign",
+    displayName: "OpenDesign",
+    category: "ai-provider",
+    shape: "tile",
+    keywords: ["opendesign", "open design", "open-design", "nexu", "gateway"],
+    defaultColor: "currentColor",
+  },
+  openkodo: {
+    name: "openkodo",
+    displayName: "OpenKodo",
+    category: "ai-provider",
+    shape: "tile",
+    keywords: ["openkodo", "open kodo", "kodo", "aggregator", "gateway"],
+    defaultColor: "currentColor",
+  },
   openrouter: {
     name: "openrouter",
     displayName: "OpenRouter",
@@ -986,11 +1009,20 @@ export const iconMetadata: Record<string, IconMetadata> = {
     category: "ai-provider",
     keywords: ["apione", "api one", "aggregator"],
   },
-  teleai: {
-    name: "teleai",
-    displayName: "TeleAI",
+  xingchenagi: {
+    name: "xingchenagi",
+    displayName: "XingChenAGI",
     category: "ai-provider",
-    keywords: ["teleai", "天翼", "中国电信", "星辰", "xing", "telechat"],
+    keywords: [
+      "xingchenagi",
+      "xingchen",
+      "星辰",
+      "teleai",
+      "天翼",
+      "中国电信",
+      "xing",
+      "telechat",
+    ],
   },
   stringai: {
     name: "stringai",
@@ -1190,6 +1222,13 @@ export const iconMetadata: Record<string, IconMetadata> = {
     category: "ai-provider",
     shape: "tile",
     keywords: ["modelflare", "model flare", "aggregator", "gateway", "relay"],
+    defaultColor: "currentColor",
+  },
+  modelgo: {
+    name: "modelgo",
+    displayName: "ModelGo",
+    category: "ai-provider",
+    keywords: ["modelgo", "model go", "aggregator", "gateway"],
     defaultColor: "currentColor",
   },
   dit: {

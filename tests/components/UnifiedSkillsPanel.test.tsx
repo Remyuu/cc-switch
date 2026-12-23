@@ -15,10 +15,14 @@ import type {
 import { waitForOverlayTransition } from "../utils/overlayTransition";
 
 const m = vi.hoisted(() => ({
+  discoverableMounted: vi.fn(),
+  reposMounted: vi.fn(),
   scanUnmanaged: vi.fn(),
   toggle: vi.fn(),
   bulkToggle: vi.fn(),
   uninstall: vi.fn(),
+  removeMissing: vi.fn(),
+  missing: [] as string[],
   importSkills: vi.fn(),
   installFromZip: vi.fn(),
   deleteBackup: vi.fn(),
@@ -85,6 +89,11 @@ vi.mock("@/hooks/useSkills", () => ({
     isPending: false,
   }),
   useUninstallSkill: () => ({ mutateAsync: m.uninstall, isPending: false }),
+  useMissingSkills: () => ({ data: m.missing }),
+  useRemoveMissingSkills: () => ({
+    mutateAsync: m.removeMissing,
+    isPending: false,
+  }),
   useScanUnmanagedSkills: () => ({
     data: [
       {
@@ -116,10 +125,18 @@ vi.mock("@/hooks/useSkills", () => ({
   }),
   useResyncSkillsToApps: () => ({ mutateAsync: m.resync, isPending: false }),
   useIsResyncingSkills: () => false,
-  useDiscoverableSkills: () => ({ data: [], refetch: vi.fn() }),
+  useDiscoverableSkills: () => {
+    m.discoverableMounted();
+    return { data: [], refetch: vi.fn() };
+  },
+  useIsFetchingDiscoverableSkills: () => false,
   useRefreshDiscoverableSkills: () => vi.fn(),
+  useRefreshSkillRepos: () => vi.fn(),
   useDiscoverableSkillsFailures: () => ({ data: [] }),
-  useSkillRepos: () => ({ data: [], refetch: vi.fn() }),
+  useSkillRepos: () => {
+    m.reposMounted();
+    return { data: [], refetch: vi.fn() };
+  },
   useSkillRepoTokens: () => ({ data: { hosts: [], secureStorage: true } }),
   useSkillRepoTokenActions: () => ({
     setToken: vi.fn(),
@@ -177,7 +194,10 @@ async function openMenu(trigger: string, item: string) {
 
 describe("UnifiedSkillsPanel", () => {
   beforeEach(() => {
+    m.discoverableMounted.mockReset();
+    m.reposMounted.mockReset();
     m.installed = [];
+    m.missing = [];
     m.backups = [];
     m.updates = [];
     m.repoFailures = [];
@@ -198,6 +218,9 @@ describe("UnifiedSkillsPanel", () => {
       .mockReset()
       .mockImplementation(async ({ ids }) => ({ succeeded: ids, failed: [] }));
     m.uninstall.mockReset().mockResolvedValue({});
+    m.removeMissing
+      .mockReset()
+      .mockImplementation(async (ids: string[]) => ids);
     m.importSkills.mockReset().mockResolvedValue([]);
     m.deleteBackup.mockReset();
     m.restoreBackup.mockReset();
@@ -218,6 +241,13 @@ describe("UnifiedSkillsPanel", () => {
     ]) {
       fn.mockReset();
     }
+  });
+
+  it("does not mount discoverable or repo queries while staying on Installed", () => {
+    m.installed = [makeSkill()];
+    renderPanel();
+    expect(m.discoverableMounted).not.toHaveBeenCalled();
+    expect(m.reposMounted).not.toHaveBeenCalled();
   });
 
   it("always shows the Pi column and toggles it like the other apps", async () => {
@@ -589,6 +619,84 @@ describe("UnifiedSkillsPanel", () => {
     );
   });
 
+  it("offers to remove only the records whose files are gone", async () => {
+    m.installed = [
+      makeSkill(),
+      makeSkill({ id: "owner/repo:beta", name: "Beta", directory: "beta" }),
+    ];
+    // 查询结果可能比列表旧：已经不在列表里的 ID 不算
+    m.missing = ["owner/repo:beta", "owner/repo:already-removed"];
+    renderPanel();
+
+    expect(screen.getAllByText("skillsPage.missing.badge")).toHaveLength(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: "skillsPage.missing.review" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Beta")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Alpha Skill")).toBeNull();
+    expect(m.removeMissing).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", {
+        name: "skillsPage.missing.confirmButton",
+      }),
+    );
+    await waitFor(() =>
+      expect(m.removeMissing).toHaveBeenCalledWith(["owner/repo:beta"]),
+    );
+    expect(m.uninstall).not.toHaveBeenCalled();
+    await waitFor(() => expect(m.toastSuccess).toHaveBeenCalled());
+  });
+
+  it("keeps Skills without files out of the normal uninstall in a mixed selection", async () => {
+    m.installed = [
+      makeSkill(),
+      makeSkill({ id: "owner/repo:beta", name: "Beta", directory: "beta" }),
+    ];
+    m.missing = ["owner/repo:beta"];
+    renderPanel();
+
+    for (const box of screen.getAllByRole("checkbox", {
+      name: "skillsPage.selectAria",
+    })) {
+      await userEvent.click(box);
+    }
+    await userEvent.click(
+      screen.getByRole("button", { name: "skillsPage.bulk.uninstall" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("skillsPage.missing.uninstallNote");
+    await userEvent.click(
+      within(dialog).getByRole("button", {
+        name: "skillsPage.confirm.uninstallManyButton",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(m.uninstall).toHaveBeenCalledWith("owner/repo:alpha-skill"),
+    );
+    expect(m.uninstall).toHaveBeenCalledTimes(1);
+    expect(m.removeMissing).toHaveBeenCalledWith(["owner/repo:beta"]);
+  });
+
+  it("removes only the record when uninstalling a row whose files are gone", async () => {
+    m.installed = [makeSkill()];
+    m.missing = ["owner/repo:alpha-skill"];
+    renderPanel();
+
+    await openMenu("skillsPage.rowMoreAria", "skillsPage.uninstallEllipsis");
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "skillsPage.missing.confirmButton",
+      }),
+    );
+    await waitFor(() =>
+      expect(m.removeMissing).toHaveBeenCalledWith(["owner/repo:alpha-skill"]),
+    );
+    expect(m.uninstall).not.toHaveBeenCalled();
+  });
+
   it("filters to Skills with updates from the status filter and updates them after confirming", async () => {
     m.installed = [
       makeSkill({ id: "a", name: "A" }),
@@ -602,29 +710,36 @@ describe("UnifiedSkillsPanel", () => {
     // 可更新的数量只说一次（工具栏按钮）；行上的「可更新」就是这一行的更新按钮
     expect(screen.getAllByText("skills.updateAvailable")).toHaveLength(1);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    // 已知有更新时「检查更新」直接变成「全部更新」，不用先筛选
+    // 已知有更新时工具栏出现「全部更新」，页头仍保留统一的「检查更新」
     expect(
       screen.getAllByRole("button", { name: "skillsPage.updateAllCount" }),
     ).toHaveLength(1);
     expect(
-      screen.queryByRole("button", { name: "skills.checkUpdates" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "skills.checkUpdates" }),
+    ).toBeInTheDocument();
 
-    await openMenu("skillsPage.filter.all", "skillsPage.filter.updates");
+    await openMenu("skillsPage.filter.button", "skillsPage.filter.updates");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    // 筛选按钮在工具栏，选中行时也一直看得见
+    // 搜索框、筛选按钮与激活标签在多选时都保持可见，支持连续搜索勾选
     await userEvent.click(
       screen.getByRole("checkbox", { name: "skillsPage.selectAria" }),
     );
     expect(screen.getByText("skillsPage.bulk.selected")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "skillsPage.filter.updates" }),
+      screen.getByRole("button", { name: "skillsPage.filter.button" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("skillsPage.filter.updates")).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "skills.installedSearchAriaLabel" }),
     ).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "common.cancel" }),
     );
+    expect(screen.getByText("skillsPage.filter.updates")).toBeInTheDocument();
 
-    await openMenu("skillsPage.filter.updates", "skillsPage.filter.all");
+    await userEvent.click(
+      screen.getByRole("button", { name: "skillsPage.clearFilters" }),
+    );
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
 
     await userEvent.click(
@@ -992,6 +1107,7 @@ describe("UnifiedSkillsPanel", () => {
           agy: false,
           copilot: false,
           zcode: true,
+          qoder: false,
         },
       },
     ]);

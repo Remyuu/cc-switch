@@ -5,6 +5,7 @@ import { TIER_I18N_KEYS } from "@/components/SubscriptionQuotaFooter";
 import { DISPLAY_CURRENCIES } from "@/components/usage/format";
 import type { AppId } from "@/lib/api/types";
 import { isValidUserAgentHeader } from "@/lib/userAgent";
+import { orderAppIds } from "@/config/appConfig";
 import type { Provider } from "@/types";
 import {
   CUSTOM_ICON_PREFIX,
@@ -14,6 +15,7 @@ import {
 import { providerNeedsRouting } from "@/utils/providerCapabilities";
 import { detectBalanceProvider } from "@/config/balanceProviders";
 import { detectCodingPlanProvider } from "@/config/codingPlanProviders";
+import { peakPricingOnByDefault } from "@/components/providers/forms/PeakPricingField";
 import { COPILOT_REASONING_EFFORTS } from "@/config/copilotConfig";
 import {
   HERMES_PROVIDER_SOURCE_CUSTOM_LIST,
@@ -82,6 +84,13 @@ describe("frontend copies of backend constants", () => {
     },
   );
 
+  it.each(Object.entries(backend.peakPricingByUrl))(
+    "defaults the peak pricing switch the same way for %s",
+    (url, on) => {
+      expect(peakPricingOnByDefault(url)).toBe(on);
+    },
+  );
+
   it("warns about quota at the same percentage as the tray", () => {
     expect(WARN_BELOW_PERCENT).toBe(backend.quotaWarnBelowPercent);
   });
@@ -130,6 +139,13 @@ describe("frontend copies of backend constants", () => {
           app,
         ).toBe(needs);
       }
+    },
+  );
+
+  it.each(backend.appOrder)(
+    "resolves saved app order $saved the same way",
+    ({ saved, ordered }) => {
+      expect(orderAppIds(saved)).toEqual(ordered);
     },
   );
 });

@@ -1,5 +1,6 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import {
+  useIsFetching,
   useIsMutating,
   useMutation,
   useQuery,
@@ -25,6 +26,7 @@ import {
   skillRepoConfigKey,
 } from "@/hooks/useSkills.helpers";
 import { readLocalCache, writeLocalCache } from "@/lib/localCache";
+import { subscribeWindowFocus } from "@/lib/windowActivity";
 import { runSequentialBulkAction } from "@/lib/utils/sequentialBulkAction";
 
 /**
@@ -158,6 +160,13 @@ export function useDiscoverableSkills() {
 }
 
 /**
+ * 订阅发现查询的加载态，不挂载查询本身（避免停在「已安装」时触发首次拉仓库）。
+ */
+export function useIsFetchingDiscoverableSkills() {
+  return useIsFetching({ queryKey: DISCOVERABLE_QUERY_KEY, exact: true }) > 0;
+}
+
+/**
  * 手动刷新发现列表：绕过缓存 TTL，后端仍按 commit SHA 跳过未变化的归档。
  */
 export function useRefreshDiscoverableSkills() {
@@ -169,6 +178,21 @@ export function useRefreshDiscoverableSkills() {
       exact: true,
     });
   }, [queryClient]);
+}
+
+/**
+ * 手动刷新仓库列表缓存，不挂载 useSkillRepos 查询本身。
+ */
+export function useRefreshSkillRepos() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () =>
+      queryClient.refetchQueries({
+        queryKey: ["skills", "repos"],
+        exact: true,
+      }),
+    [queryClient],
+  );
 }
 
 /**
@@ -300,6 +324,55 @@ export function useUninstallSkill() {
   });
 }
 
+/**
+ * 主副本已经不在的 Skill（ID）。key 挂在 installed 下面：安装、恢复、导入等让列表失效时，
+ * 这里跟着重查。Query 自带的回焦刷新只在窗口隐藏过才触发，所以另外订阅窗口焦点：
+ * 在文件管理器里删完文件切回来就能看到。
+ */
+export function useMissingSkills() {
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      subscribeWindowFocus(
+        () =>
+          void queryClient.invalidateQueries({
+            queryKey: ["skills", "installed", "missing"],
+          }),
+      ),
+    [queryClient],
+  );
+  return useQuery({
+    queryKey: ["skills", "installed", "missing"],
+    queryFn: () => skillsApi.getMissing(),
+  });
+}
+
+export function useRemoveMissingSkills() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => skillsApi.removeMissing(ids),
+    onSuccess: (removed) => {
+      // 检查更新会把缺文件的也列为可更新；不清掉的话，重新安装后会显示假的更新
+      queryClient.setQueryData<SkillUpdateCheckResult>(
+        ["skills", "updates"],
+        (oldData) =>
+          oldData && {
+            ...oldData,
+            updates: oldData.updates.filter(
+              (update) => !removed.includes(update.id),
+            ),
+          },
+      );
+    },
+    // 中途失败也可能已经移除了一部分；应用目录里留下的副本会变成「未管理」
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+      ]),
+  });
+}
+
 export function useRestoreSkillBackup() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -333,33 +406,44 @@ export function useToggleSkillApp() {
       app: AppId;
       enabled: boolean;
     }) => skillsApi.toggleApp(id, app, enabled),
-    // 乐观更新：点了格子立刻翻过来，不等写完再刷新；失败时回滚
+    // 乐观更新：点了格子立刻翻过来，不等写完再刷新；失败时只回滚这一格。
+    // 不能整份还原发起前的列表：几次开关可能同时在途（如发现页并发安装到多个应用），
+    // 整份还原会把别人已成功的格子也翻回去。
     onMutate: async ({ id, app, enabled }) => {
       await queryClient.cancelQueries({ queryKey: ["skills", "installed"] });
-      const previous = queryClient.getQueryData<InstalledSkill[]>([
-        "skills",
-        "installed",
-      ]);
-      if (previous) {
-        queryClient.setQueryData<InstalledSkill[]>(
-          ["skills", "installed"],
-          previous.map((skill) =>
-            skill.id === id
-              ? { ...skill, apps: { ...skill.apps, [app]: enabled } }
-              : skill,
-          ),
-        );
-      }
+      const skill = queryClient
+        .getQueryData<InstalledSkill[]>(["skills", "installed"])
+        ?.find((item) => item.id === id);
+      const previous = skill
+        ? Boolean((skill.apps as Partial<Record<AppId, boolean>>)[app])
+        : undefined;
+      setInstalledSkillApp(queryClient, id, app, enabled);
       return { previous };
     },
-    onError: (_error, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(["skills", "installed"], context.previous);
+    onError: (_error, { id, app }, context) => {
+      if (context?.previous !== undefined) {
+        setInstalledSkillApp(queryClient, id, app, context.previous);
       }
     },
-    onSuccess: () =>
+    // 失败也重新拉一次：后端已按自己的状态回滚，以它为准
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
   });
+}
+
+function setInstalledSkillApp(
+  queryClient: QueryClient,
+  id: string,
+  app: AppId,
+  enabled: boolean,
+) {
+  queryClient.setQueryData<InstalledSkill[]>(["skills", "installed"], (list) =>
+    list?.map((skill) =>
+      skill.id === id
+        ? { ...skill, apps: { ...skill.apps, [app]: enabled } }
+        : skill,
+    ),
+  );
 }
 
 /** Toggle multiple Skills serially because each operation writes app files. */
@@ -644,8 +728,14 @@ export function useUpdateSkill() {
     },
     // Updating creates an uninstall-style backup before replacing SSOT files;
     // refresh even when replacement or persistence fails later.
+    // 更新会重新下载文件，原来缺文件的不再缺。
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["skills", "backups"] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills", "backups"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["skills", "installed", "missing"],
+        }),
+      ]),
   });
 }
 

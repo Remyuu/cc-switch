@@ -38,10 +38,17 @@ agy（CLI 和 Antigravity 桌面版）启动时读 `~/.gemini/config/config.json
 - **关键字段**是顶层 `gateway`、`models`（`live/floor.rs` 的 `AGY_FLOOR_TOP`），独有字段是 `caCertPath`。切换时清掉关键字段、写目标卡的，再撤掉上一张卡带进来、值没被改过的独有字段；其余字节原样保留。写入走 `AppWrite`（首写备份、写锁、意图日志）。
 - **第三方卡**投影成网关（`live/project/agy.rs`）：地址去掉末尾的 `/v1beta` 或 `/v1`（agy 自己拼）；没填地址用 `https://generativelanguage.googleapis.com`；`genai` 协议自动加 `x-goog-api-key` 头（agy 一律发 `Authorization: Bearer`，只认这个头的中转靠它兜底）；`models` 只在卡上填了模型 ID 时写，没填由 agy 向网关的 `/v1beta/models` 或 `/v1/models` 自己取。
 - **官方卡**什么都不投影：清掉网关，agy 回到 Google 登录。绑了授权中心账号的官方卡，切换前先把 agy 的登录换成那个号。live 文件不存在时切到官方卡不会替它建空文件。
-- 行的形状沿用旧版（`env.GEMINI_API_KEY`、`env.GOOGLE_GEMINI_BASE_URL`），网关独有的选项放在行的 `gateway` 对象（`wireProtocol`、`models`、`defaultModel`、`customHeaders`、`caCertPath`）。旧卡 `config.model.name` 里的显示名网关不认，不投影。
+- 行的形状沿用旧版（`env.GEMINI_API_KEY`、`env.GOOGLE_GEMINI_BASE_URL`），网关独有的选项放在行的 `gateway` 对象（`wireProtocol`、`models`、`defaultModel`、`modelOptions`、`customHeaders`、`caCertPath`）。
+- **模型选项**：行里 `gateway.modelOptions` 按模型 ID 存 agy `models.list[]` 条目上的同名字段（单独一个键，旧版前端把它当未知键原样保留），表单里是每个模型行的展开项（显示名、上下文、输出上限）。实测 agy 1.5.20：
+  - `supportsThinking: true`：agy 才认启动参数 `--effort`，只有 low / medium / high（xhigh、max 拒绝），不带时默认 low；openai 协议发 `reasoning_effort`，genai 协议发 `thinkingConfig.thinkingLevel`（默认档发 `thinkingBudget: 1024`）。**运行中改不了**：网关模型不论什么 ID（含 Gemini / GPT / Claude）、标不标都是 `/effort` 报 `Effort isn't adjustable`，`/model` 没有强度条，桌面版 2.36.0 的模型菜单也没有档位；`supportedThinkingLevels`、`thinkingLevels`、`thinkingLevel`、`thinkingBudget` 等字段和「显示名 (High)」写法都试过，无效。不标时 agy 不发强度，按供应商默认（DeepSeek 默认就思考、强度 high），所以标了反而默认压到 low。表单因此不提供这个开关：手写的 `supportsThinking` 和其他不认识的键一样原样保留，投影、导入、`agy_direct` 校验照旧支持；等 agy 让网关模型运行中可调再加回界面。
+  - `displayName`：`agy models` 和选择器里显示的名字。
+  - `supportsImages: true`：实测 agy 1.5.21（#10219），模型 ID 不含 `gemini` / `claude` / `gpt` 的模型不标时，`read_file` 读图报 `binary file type "image/jpeg" is not supported by the current model`。标了以后 genai 协议把图片作为 `functionResponse.parts[].inlineData` 发给上游；openai 协议只是不再报错，请求里没有图片字节，模型会误以为看过图，所以投影只在 genai 下写，行里的值照存（换回 genai 还在）。表单在模型行的展开项里给开关（openai 下置灰并说明），从列表选模型时按 models.dev 的输入模态往「支持」补。genai 网关发现（`GET /v1beta/models` 的响应）里的同名字段 agy 不读，所以路由、聚合的 genai 模式（契约不写 `models`）标了也不生效。条目里写 `supportedMimeTypes` 会让 agy 整份网关配置失效（报 `authentication required`），不要写。
+  - `maxTokens` / `maxOutputTokens`：上下文总长和输出上限。agy 只按模型 ID 里的 `gemini` / `gpt` / `claude`（不分大小写、子串即可，`anthropic/claude-…`、`my-gpt-proxy` 都算）认出模型族、自带上下文；其余（实测 DeepSeek、Kimi、Qwen、GLM、Grok、o3、Llama、Mistral、MiniMax、豆包、Gemma 等）不写 `maxTokens` 时不论哪种协议，每次对话都报 `maxMessageTokens must be positive`、请求根本不发出，所以前端对这类模型要求必填上下文；只写上下文不写输出上限时输出只给 4096。只写输出上限同样报 `maxMessageTokens must be positive`；上下文不到输出的 2 倍也报（64000 / 32000 可以，48000 / 32000 不行），所以前端提交和 `agy_direct` 都按「上下文 ≥ 输出 × 2」拦，投影时没有上下文就不写输出上限。从列表选模型时按 models.dev 补，输出超过上下文一半的按一半补。
+  - 没列模型、由 agy 自己向网关取列表时这些都标不了，只能先列出来。agy 不认的字段（如随手写的 `bogusField`）直接忽略。
+- **请求头**：表单用通用的请求头编辑器编辑 `gateway.customHeaders`；genai 协议下自动补的 `x-goog-api-key` 导入时去掉、不显示，用户自己填了同名头时以用户的为准。
 - 当前卡指针存在设备级的 `current_provider_agy`；在用的卡删不掉。live 里已有网关时，首启导入成一张第三方卡（`category: custom`）。深链接 `enabled=true` 导入后直接切过去。
 - CLI 每次启动都读这个文件；**桌面版只在启动时读**，切换后要重启桌面版。已经运行的 agy 进程不会热切换。
-- 托盘和 Gemini CLI 一样一行列供应商卡，点了直接切换；绑号的官方卡同时切 agy 登录，标题旁显示所绑账号，开了官方额度才查额度（只有 agy 现在登着的号会真的起 agy 查）。
+- 托盘和 Gemini CLI 一样一行列供应商卡，点了直接切换；绑号的官方卡同时切 agy 登录，标题旁显示所绑账号，官方卡（绑号或跟随 agy 当前登录）没存过用量配置时默认查官方额度，在卡片的用量配置里关掉就不查（只有 agy 现在登着的号会真的起 agy 查，别的号显示最后一次查到的）。
 
 「打开终端」：
 
@@ -101,7 +108,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 pnpm build:renderer
 ```
 
-此次不增加 agy 本地代理、故障转移或 Stack 模式；这些能力要求单独适配数据平面，不能仅通过复用 Gemini UI 宣称可用。
+已加入本地路由、故障转移和聚合模式，设计与适用范围见[路由模式和聚合模式](agy-route-stack-design-zh.md)。
 
 ## 原生联网复核与回归
 
@@ -127,8 +134,8 @@ pnpm build:renderer
 
 统一入口是 `ccswitch://v1/import`，agy 使用独立的 `app=agy` / `apps=agy`：
 
-- **供应商**：`resource=provider&app=agy`，支持 `name`、`apiKey`、`endpoint`、`model`、`config` 与 `apiFormat=gemini_native`。不支持 OpenAI/Anthropic 协议。确认框关闭「导入后立即切换」时只保存数据库，不创建原生配置；开启时走正常供应商切换。带 Key 的供应商导入后经卡片「打开终端」使用。
-- **内联配置**：`config` 是 Base64 编码 JSON，可用上文 CCS 的 `{env, config:{model:{name}}}` 结构，或扁平 `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`（兼容 `GEMINI_BASE_URL`）、`GEMINI_MODEL`。模型优先级为 URL 的 `model` > `config.model.name` > `GEMINI_MODEL`。只提取密钥、地址、模型，其他环境变量与原生选项不导入；预览中的密钥打码。远程 `configUrl` 仍不支持。
+- **供应商**：`resource=provider&app=agy`，支持 `name`、`apiKey`、`endpoint`、`model`、`config` 与 `apiFormat`（`gemini_native`、`openai_chat`；后者必须带地址）。不支持 Anthropic 协议。确认框关闭「导入后立即切换」时只保存数据库，不创建原生配置；开启时走正常供应商切换。带 Key 的供应商导入后经卡片「打开终端」使用。
+- **内联配置**：`config` 是 Base64 编码 JSON，可用上文 CCS 的 `{env, config:{model:{name}}}` 结构，或扁平 `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`（兼容 `GEMINI_BASE_URL`）、`GEMINI_MODEL`。模型优先级为 URL 的 `model` > `gateway.defaultModel` / 第一个模型 > `config.model.name` > `GEMINI_MODEL`。另收 `gateway` 里的模型表（`models`、`defaultModel`，`modelOptions` 里的显示名、上下文、输出上限、思考等级、图片输入，见 `agy_model_table`）；Gemini 4 四个型号没写的选项自动补，数据和预设是同一份。协议只看 `apiFormat`，其他环境变量与原生选项不导入；预览中的密钥打码。远程 `configUrl` 仍不支持。
 - **MCP**：`resource=mcp&apps=agy`；`apps=agy,codex` 可同时指定多个应用。`config` 为 Base64 编码的 `{"mcpServers":{...}}`。同 ID 已存在时保留数据库中的服务器定义，仅合并应用开关，再走统一 MCP 同步；agy 不支持的 SSE 会报告导入失败。
 - **Prompt**：`resource=prompt&app=agy`，`content` 为 Base64 Markdown，确认后保存到 agy 提示词列表；启用时使用既有 Prompt 路径解析和写入逻辑。
 - **Skills**：`resource=skill&repo=owner/name&branch=main` 只添加所有应用共享的技能仓库，不下载或安装技能，也不会因附带 `app=agy` 自动启用。随后在 Skills 页面选择技能并为 agy 启用。

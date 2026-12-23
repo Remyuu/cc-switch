@@ -10,6 +10,7 @@ pub mod codex_oauth_models;
 pub mod codex_session_compression;
 pub mod coding_plan;
 pub mod config;
+pub mod desktop_app;
 pub mod dsh_account;
 pub mod env_checker;
 pub mod env_manager;
@@ -46,6 +47,7 @@ pub mod stream_check;
 pub mod subscription;
 pub mod subscription_agy;
 pub mod subscription_grok;
+pub mod sync_crypto;
 pub mod sync_protocol;
 pub mod usage_cache;
 pub(crate) mod usage_http;
@@ -65,9 +67,11 @@ pub use speedtest::{EndpointLatency, SpeedtestService};
 pub use usage_cache::UsageCache;
 
 pub mod session_usage_codebuddy;
+pub mod session_usage_codebuddy_ide;
 pub mod session_usage_copilot;
 pub mod session_usage_kimi;
 pub mod session_usage_mcode;
+pub mod session_usage_qoder;
 
 pub mod session_usage_agy;
 pub mod session_usage_dsh;

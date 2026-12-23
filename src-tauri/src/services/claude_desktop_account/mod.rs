@@ -778,6 +778,7 @@ impl ClaudeDesktopAccountManager {
                 .map(|info| crate::services::claude_account::AccountPlan {
                     subscription_type: info.subscription_type,
                     rate_limit_tier: info.rate_limit_tier,
+                    display_name: None,
                 }),
         })
     }
@@ -811,23 +812,25 @@ pub fn bound_account(provider: &crate::provider::Provider) -> Option<String> {
 /// `claude_official::with_login_switch`：卡绑了本机的 Desktop 账号、且 Desktop 现在不是这个号时，
 /// 退出 Desktop、换上这个号，在 Desktop 重新打开之前执行 `write`（写 Desktop 的配置、移动卡片指针）；
 /// `write` 失败就把登录整体回滚。账号不在这台电脑上（别的设备同步来的卡）时只写配置、记日志。
+///
+/// 第二个返回值：是否真的换了号。换号时 Desktop 已经带着新配置重新打开，不用再提示重启。
 pub fn with_desktop_login<R>(
     target: Option<&crate::provider::Provider>,
     write: impl FnOnce() -> Result<R, AppError>,
-) -> Result<R, AppError> {
+) -> Result<(R, bool), AppError> {
     let Some(account) = target.and_then(bound_account) else {
-        return write();
+        return write().map(|output| (output, false));
     };
     let manager = ClaudeDesktopAccountManager::global();
     if !cfg!(target_os = "macos") || !manager.paths.installed() {
-        return write();
+        return write().map(|output| (output, false));
     }
     if manager.label_of(&account).is_err() {
         log::warn!("Claude Desktop 官方卡绑定的账号 {account} 不在这台电脑上，只切换配置");
-        return write();
+        return write().map(|output| (output, false));
     }
     if manager.active_account_id().as_deref() == Some(account.as_str()) {
-        return write();
+        return write().map(|output| (output, false));
     }
     let mut write = Some(write);
     let mut output = None;
@@ -838,7 +841,9 @@ pub fn with_desktop_login<R>(
         Ok(())
     };
     manager.switch_to(&account, Some(&mut hook))?;
-    output.ok_or_else(|| err("切换 Claude Desktop 账号后没有写入配置"))
+    output
+        .map(|output| (output, true))
+        .ok_or_else(|| err("切换 Claude Desktop 账号后没有写入配置"))
 }
 
 /// 新账号的档案名：邮箱（没查到就用 `claude-<UUID 前 8 位>`），重名时加序号。

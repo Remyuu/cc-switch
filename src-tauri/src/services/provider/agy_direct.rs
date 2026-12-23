@@ -13,7 +13,9 @@ use crate::database::Database;
 use crate::error::AppError;
 use crate::live::engine::LiveFile;
 use crate::live::patch::LivePatch;
-use crate::live::project::agy::{direct_patch, AgyProjection, WIRE_GENAI, WIRE_OPENAI};
+use crate::live::project::agy::{
+    direct_patch, AgyProjection, EFFORT_LEVELS, WIRE_GENAI, WIRE_OPENAI,
+};
 use crate::mode::operation::{AppWrite, FileChange, OperationReport};
 use crate::mode::state::{op, PendingTarget};
 use crate::provider::Provider;
@@ -55,18 +57,54 @@ pub(crate) fn bound_account_id(provider: &Provider) -> Option<String> {
         .filter(|id| !id.trim().is_empty())
 }
 
+#[cfg(test)]
+pub(crate) fn save_from_editor(
+    state: &AppState,
+    accounts: &AgyAccountManager,
+    provider: Provider,
+    editor: Option<EditorSave>,
+) -> Result<bool, AppError> {
+    save_from_editor_with_outcome(state, accounts, provider, editor).map(|_| true)
+}
+
 /// 保存卡片。存的是当前卡时按新行重新投影 `config.json`（官方卡换了绑定账号时先换登录）；
 /// 还没有当前卡时（第一张卡）把它设成当前，和 Claude Code 新增第一个供应商一样。非当前卡
 /// 只存行，不碰文件和登录。
 ///
 /// `editor` 有值时（编辑器底部显示了 `config.json`）先拆开：行去掉显示用的 `config.json`，
 /// 用户改过的全局设置写进 live；是当前卡时和关键字段在同一次写入里提交。
-pub(crate) fn save_from_editor(
+pub(crate) fn save_from_editor_with_outcome(
+    state: &AppState,
+    accounts: &AgyAccountManager,
+    provider: Provider,
+    editor: Option<EditorSave>,
+) -> Result<super::ProviderMutationResult, AppError> {
+    let third_party = !is_official(&provider);
+    let saved = save_row(state, accounts, provider, editor)?;
+    if third_party {
+        // 第三方卡在用时 agy 登不了 Google：先备好回官方的那张卡（#10539）。补卡失败不影响这次保存。
+        let local: Vec<String> = tauri::async_runtime::block_on(accounts.list())
+            .into_iter()
+            .map(|account| account.id)
+            .collect();
+        let _guard = lock_native_provider_operations(state, &AppType::Agy);
+        if let Err(error) =
+            super::official_account_cards::ensure_agy_native_login_card(&state.db, |id| {
+                local.iter().any(|local| local == id)
+            })
+        {
+            log::warn!("[AgyDirect] 补本机登录官方卡失败: {error}");
+        }
+    }
+    Ok(saved)
+}
+
+fn save_row(
     state: &AppState,
     accounts: &AgyAccountManager,
     mut provider: Provider,
     editor: Option<EditorSave>,
-) -> Result<bool, AppError> {
+) -> Result<super::ProviderMutationResult, AppError> {
     let app = AppType::Agy;
     let edits = match editor {
         Some(editor) => {
@@ -90,20 +128,60 @@ pub(crate) fn save_from_editor(
     // 写文件前先校验，不合法的行连库都不进。
     projection(&provider)?;
     let previous = state.db.get_provider_by_id(&provider.id, &app)?;
+    super::official_account_cards::ensure_official_binding_unchanged(
+        &app,
+        previous.as_ref(),
+        &provider,
+    )?;
     let binding_changed = binding != previous.as_ref().and_then(bound_account_id);
     let current =
         crate::mode::current::provider_for(&state.db, &app, crate::mode::current::Purpose::Direct)?;
     let is_current = current.as_deref() == Some(provider.id.as_str());
-    if !is_current && current.is_some() {
+    // 路由模式下 config.json 是代理契约：直连投影不能写进去。只存行、写全局设置；这张卡是路由
+    // 那家时按新行重算契约（契约没变就不碰文件）。直连那张官方卡换了绑定账号照样换登录：
+    // 网关在用时登录不生效，退出路由后就是它。
+    // 上面的原生锁就是切换锁，这里只补完上一次没做完的写入。
+    crate::mode::controller::settle_locked(state, &app)?;
+    if crate::mode::current::is_proxy(&app) {
         state.db.save_provider(&app, &provider)?;
-        let written = write_edits(&state.db, &edits);
-        return ProviderService::keep_row_if_written(
+        let mut resync_changed = false;
+        let written = (|| {
+            if binding_changed && is_current {
+                tauri::async_runtime::block_on(switch_to_bound_account(accounts, &provider))?;
+            }
+            write_edits(&state.db, &edits)?;
+            resync_changed = futures::executor::block_on(
+                crate::mode::controller::resync_saved_row_locked(state, &app, &provider),
+            )
+            .map_err(AppError::Message)?;
+            Ok(())
+        })();
+        ProviderService::keep_row_if_written(
             state,
             &app,
             &provider.id,
             previous.as_ref(),
             written,
-        );
+        )?;
+        return Ok(super::ProviderMutationResult {
+            client_config_changed: !edits.is_empty()
+                || resync_changed
+                || (binding_changed && is_current),
+        });
+    }
+    if !is_current && current.is_some() {
+        state.db.save_provider(&app, &provider)?;
+        let written = write_edits(&state.db, &edits);
+        ProviderService::keep_row_if_written(
+            state,
+            &app,
+            &provider.id,
+            previous.as_ref(),
+            written,
+        )?;
+        return Ok(super::ProviderMutationResult {
+            client_config_changed: !edits.is_empty(),
+        });
     }
 
     state.db.save_provider(&app, &provider)?;
@@ -118,7 +196,10 @@ pub(crate) fn save_from_editor(
         }
         Ok(())
     })();
-    ProviderService::keep_row_if_written(state, &app, &provider.id, previous.as_ref(), written)
+    ProviderService::keep_row_if_written(state, &app, &provider.id, previous.as_ref(), written)?;
+    Ok(super::ProviderMutationResult {
+        client_config_changed: true,
+    })
 }
 
 /// 切到 `id`（供应商列表的「启用」）。官方卡绑了授权中心账号时，先换 agy 的登录（`accounts`
@@ -134,6 +215,12 @@ pub(crate) fn switch(
         .get_provider_by_id(id, &app)?
         .ok_or_else(|| AppError::Message(format!("供应商 {id} 不存在")))?;
     projection(&target)?;
+    // 切换和进入 / 退出路由都会改 config.json 和指针：调用方持有的原生锁就是这个应用的切换锁
+    // （不可重入，不能再拿），补完上一次没做完的写入之后再读模式（同 `ProviderService::switch`）。
+    crate::mode::controller::settle_locked(state, &app)?;
+    if crate::mode::current::is_proxy(&app) {
+        return switch_route(state, &target);
+    }
     if let Some(accounts) = accounts {
         tauri::async_runtime::block_on(switch_to_bound_account(accounts, &target))?;
     }
@@ -156,6 +243,36 @@ pub(crate) fn switch(
     Ok(SwitchResult::default())
 }
 
+/// 路由模式下的「切换」：只换路由，直连指针和登录都不动。契约没变（同协议，openai 下模型表
+/// 也一样）就不碰 config.json，CLI 和正在跑的桌面版下一个请求就发往新的那家。调用方持有
+/// 这个应用的切换锁。
+fn switch_route(state: &AppState, target: &Provider) -> Result<SwitchResult, AppError> {
+    let app = AppType::Agy;
+    if is_official(target) {
+        return Err(AppError::localized(
+            "switch.official_blocked_by_proxy",
+            "路由模式下不能切换到官方供应商，使用代理访问官方 API 可能导致账号被封禁。请先退出路由模式，或选择第三方供应商。",
+            "Cannot switch to an official provider in routing mode. Using a proxy with official APIs may cause account bans.",
+        ));
+    }
+    log::info!(
+        "[SWITCH] agy 路由模式：路由 {} → {}",
+        crate::mode::current::mode_state(&app)
+            .proxy_route
+            .as_deref()
+            .unwrap_or("（无）"),
+        target.id
+    );
+    let route = futures::executor::block_on(crate::mode::controller::switch_route_locked(
+        state, &app, target,
+    ))
+    .map_err(|e| AppError::Message(format!("切换路由失败: {e}")))?;
+    Ok(SwitchResult {
+        route: Some(route),
+        ..Default::default()
+    })
+}
+
 /// 命令层的切换：拿着 agy 的切换锁，官方卡先换授权中心绑定的账号。
 pub(crate) fn switch_with_login(
     state: &AppState,
@@ -164,6 +281,92 @@ pub(crate) fn switch_with_login(
 ) -> Result<SwitchResult, AppError> {
     let _guard = lock_native_provider_operations(state, &AppType::Agy);
     switch(state, Some(accounts), id)
+}
+
+/// 授权中心切号时，同步切到目标账号对应的官方卡并退掉可能开着的第三方网关；
+/// 路由 / 聚合模式下明确报错，避免只改钥匙串却继续走代理网关导致状态脱节。
+pub(crate) fn switch_account(
+    state: &AppState,
+    accounts: &AgyAccountManager,
+    account_id: &str,
+) -> Result<bool, AppError> {
+    let app = AppType::Agy;
+    let _guard = lock_native_provider_operations(state, &app);
+    crate::mode::controller::settle_locked(state, &app)?;
+    if crate::mode::current::is_proxy(&app) {
+        let is_stack = crate::mode::state::stack_mode(
+            &crate::live::engine::DeviceStore::for_device(),
+            app.as_str(),
+        )
+        .unwrap_or(false);
+        return Err(if is_stack {
+            AppError::localized(
+                "agy.account.blocked_by_proxy",
+                "Antigravity 当前处于聚合模式，请先退出聚合模式后再切换官方账号。",
+                "Antigravity is currently in aggregation mode. Exit aggregation mode before switching official accounts.",
+            )
+        } else {
+            AppError::localized(
+                "agy.account.blocked_by_proxy",
+                "Antigravity 当前处于路由模式，请先退出路由模式后再切换官方账号。",
+                "Antigravity is currently in routing mode. Exit routing mode before switching official accounts.",
+            )
+        });
+    }
+    let current = crate::mode::current::direct_provider(&state.db, &app)?;
+    let current_binding = current.as_ref().and_then(bound_account_id);
+    let gateway_enabled = agy_config::live_gateway_enabled();
+    if current_binding.as_deref() != Some(account_id) || gateway_enabled {
+        let mut providers = state
+            .db
+            .get_provider_rows(&app)?
+            .into_readable("切换 Antigravity 登录");
+        if let Some(target) = providers
+            .values()
+            .find(|provider| bound_account_id(provider).as_deref() == Some(account_id))
+        {
+            let provider_changed =
+                current.as_ref().map(|p| p.id.as_str()) != Some(target.id.as_str());
+            switch(state, Some(accounts), &target.id)?;
+            return Ok(provider_changed);
+        }
+        // 目标账号还没对应的官方卡，但当前直连的是第三方网关卡或 config.json 网关开着：
+        // 切回（必要时补建）未绑号原生官方卡以退掉网关，避免只换钥匙串却继续走第三方网关。
+        if current
+            .as_ref()
+            .is_some_and(|provider| !is_official(provider))
+            || gateway_enabled
+        {
+            if let Some(native) = providers
+                .values()
+                .find(|provider| is_official(provider) && bound_account_id(provider).is_none())
+                .cloned()
+            {
+                projection(&native)?;
+                tauri::async_runtime::block_on(accounts.switch_to(account_id))?;
+                let provider_changed =
+                    current.as_ref().map(|p| p.id.as_str()) != Some(native.id.as_str());
+                switch(state, None, &native.id)?;
+                return Ok(provider_changed);
+            }
+            tauri::async_runtime::block_on(accounts.switch_to(account_id))?;
+            let native =
+                super::official_account_cards::native_login_card(&state.db, &app, &mut providers)?;
+            switch(state, None, &native.id)?;
+            return Ok(true);
+        }
+    }
+    tauri::async_runtime::block_on(accounts.switch_to(account_id))?;
+    Ok(false)
+}
+
+/// 这张卡能不能当路由目标：官方登录、没填 Key、用了自定义 CA 证书的都只能直连（代理连上游
+/// 不带用户的 CA；拒绝的原因见 `mode::controller::agy_contract`）。托盘据此把卡置灰。
+pub(crate) fn can_route(provider: &Provider) -> bool {
+    !is_official(provider)
+        && projection(provider).is_ok_and(|projection| {
+            !projection.is_login() && !projection.exclusive.contains_key("caCertPath")
+        })
 }
 
 /// 供应商行投影成要写的网关设置。写之前校验，校验不过什么都不写。
@@ -364,7 +567,10 @@ fn live_settings_of(row: &Value, official: bool) -> Result<Value, AppError> {
 /// 行里 `gateway` 选项的形状：都是单行字符串（模型是字符串数组，请求头是字符串到字符串的
 /// 对象）。agy 只认 `genai` / `openai`；OpenAI 协议必须填地址，Google 的默认地址不是
 /// Chat Completions。
-fn validate_gateway_options(options: Option<&Value>, has_endpoint: bool) -> Result<(), AppError> {
+pub(crate) fn validate_gateway_options(
+    options: Option<&Value>,
+    has_endpoint: bool,
+) -> Result<(), AppError> {
     let invalid = |what: &str| {
         AppError::localized(
             "agy.gateway.invalid",
@@ -410,6 +616,7 @@ fn validate_gateway_options(options: Option<&Value>, has_endpoint: bool) -> Resu
         }
         Some(_) => return Err(invalid("models must be a list")),
     }
+    validate_model_options(options.get("modelOptions"))?;
     match options.get("customHeaders") {
         None | Some(Value::Null) => {}
         Some(Value::Object(headers)) => {
@@ -425,6 +632,127 @@ fn validate_gateway_options(options: Option<&Value>, has_endpoint: bool) -> Resu
     Ok(())
 }
 
+/// agy 收到的输出上限超过上下文的一半时，每次对话都报 `maxMessageTokens must be positive`
+/// （实测 agy 1.5.20：64000 / 32000 能用，48000 / 32000 不行）；只给输出上限也一样报错。
+const AGY_MIN_CONTEXT_TO_OUTPUT_RATIO: u64 = 2;
+
+/// 行里 `gateway.modelOptions`：模型 ID → agy `models.list[]` 条目上的选项。
+fn validate_model_options(value: Option<&Value>) -> Result<(), AppError> {
+    let invalid = |model: &str, zh: &str, en: &str| {
+        AppError::localized(
+            "agy.gateway.model_options",
+            format!("Antigravity 模型 {model}：{zh}"),
+            format!("Antigravity model {model}: {en}"),
+        )
+    };
+    let Some(all) = value.filter(|value| !value.is_null()) else {
+        return Ok(());
+    };
+    let Some(all) = all.as_object() else {
+        return Err(invalid(
+            "",
+            "模型选项格式不对",
+            "model options must be an object",
+        ));
+    };
+    for (model, options) in all {
+        let Some(options) = options.as_object() else {
+            return Err(invalid(
+                model,
+                "模型选项格式不对",
+                "options must be an object",
+            ));
+        };
+        match options.get("displayName") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(name)) if !name.chars().any(char::is_control) => {}
+            Some(_) => return Err(invalid(model, "显示名无效", "invalid display name")),
+        }
+        let limit = |key: &str, zh: &str, en: &str| match options.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => match value.as_u64().filter(|value| *value > 0) {
+                Some(value) => Ok(Some(value)),
+                None => Err(invalid(model, zh, en)),
+            },
+        };
+        let context = limit(
+            "maxTokens",
+            "上下文窗口要填正整数",
+            "the context window must be a positive integer",
+        )?;
+        let output = limit(
+            "maxOutputTokens",
+            "输出上限要填正整数",
+            "the output limit must be a positive integer",
+        )?;
+        if let Some(output) = output {
+            match context {
+                None => {
+                    return Err(invalid(
+                        model,
+                        "填了输出上限也要填上下文窗口，agy 只收输出上限会报错",
+                        "set the context window too; agy fails with an output limit alone",
+                    ))
+                }
+                Some(context) if context < output.saturating_mul(AGY_MIN_CONTEXT_TO_OUTPUT_RATIO) => {
+                    return Err(invalid(
+                        model,
+                        "上下文窗口至少要是输出上限的 2 倍，否则 agy 每次对话都会报错",
+                        "the context window must be at least twice the output limit, or every agy turn fails",
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        match options.get("supportsThinking") {
+            None | Some(Value::Null) | Some(Value::Bool(_)) => {}
+            Some(_) => {
+                return Err(invalid(
+                    model,
+                    "思考强度开关格式不对",
+                    "supportsThinking must be a boolean",
+                ))
+            }
+        }
+        match options.get("supportsImages") {
+            None | Some(Value::Null) | Some(Value::Bool(_)) => {}
+            Some(_) => {
+                return Err(invalid(
+                    model,
+                    "图片输入开关格式不对",
+                    "supportsImages must be a boolean",
+                ))
+            }
+        }
+        // 推理强度变体在路由模式下发布，直连只有 Gemini 4 用得上；当前协议或模型用不到的档位
+        // （如 genai 的 max）发布时跳过，
+        // 不在这里拦，换协议不会让已存的卡存不进去。
+        let levels_ok = match options.get("effortVariants") {
+            None | Some(Value::Null) => true,
+            Some(Value::Array(levels)) => levels.iter().all(|level| {
+                level
+                    .as_str()
+                    .is_some_and(|level| EFFORT_LEVELS.contains(&level))
+            }),
+            Some(_) => false,
+        };
+        let default_ok = match options.get("defaultEffort") {
+            None | Some(Value::Null) => true,
+            Some(level) => level
+                .as_str()
+                .is_some_and(|level| EFFORT_LEVELS.contains(&level)),
+        };
+        if !levels_ok || !default_ok {
+            return Err(invalid(
+                model,
+                "推理强度档位只能是 low、medium、high、xhigh、max",
+                "effort variants must be low, medium, high, xhigh or max",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 在终端里启动这张卡要用的参数；Key 卡会先建好它的私有目录（带它自己的网关）。
 ///
 /// 官方卡跑原生 `agy`：启用的是第三方卡时 `config.json` 开着网关，原生 `agy` 走的是网关，
@@ -432,7 +760,7 @@ fn validate_gateway_options(options: Option<&Value>, has_endpoint: bool) -> Resu
 pub(crate) fn terminal_launch(provider: &Provider) -> Result<agy_config::AgyLaunch, AppError> {
     let settings = live_settings(provider)?;
     let launch = agy_config::prepare_launch(&provider.id, &settings)?;
-    if launch.gemini_dir.is_none() && agy_config::live_gateway_enabled() {
+    if !launch.key_mode && agy_config::live_gateway_enabled() {
         return Err(AppError::localized(
             "agy.terminal.gateway_active",
             format!(
@@ -535,6 +863,39 @@ mod tests {
         let mut row = provider("Relay");
         row.settings_config["env"]["GEMINI_API_KEY"] = json!(123);
         assert!(live_settings(&row).is_err());
+    }
+
+    #[test]
+    fn agy_model_options_need_a_context_twice_the_output_limit() {
+        let check = |options: Value| {
+            let mut row = provider("Relay");
+            row.settings_config["env"] =
+                json!({"GEMINI_API_KEY": "fixture", "GOOGLE_GEMINI_BASE_URL": "https://r.test"});
+            row.settings_config["gateway"] =
+                json!({"models": ["m"], "modelOptions": {"m": options}});
+            live_settings(&row).is_ok()
+        };
+        assert!(check(json!({"displayName": "M", "supportsThinking": true})));
+        assert!(check(json!({"maxTokens": 64000, "maxOutputTokens": 32000})));
+        assert!(check(json!({"maxTokens": 30000})));
+        assert!(!check(json!({"maxOutputTokens": 32000})));
+        assert!(!check(
+            json!({"maxTokens": 48000, "maxOutputTokens": 32000})
+        ));
+        assert!(!check(json!({"maxTokens": 0})));
+        assert!(!check(json!({"maxTokens": "200000"})));
+        assert!(!check(json!({"displayName": "a\nb"})));
+        assert!(!check(json!({"supportsThinking": "yes"})));
+        assert!(check(json!({"supportsImages": true})));
+        assert!(!check(json!({"supportsImages": "yes"})));
+        assert!(check(json!({"effortVariants": ["low", "max"]})));
+        assert!(!check(json!({"effortVariants": ["ultra"]})));
+        assert!(check(
+            json!({"effortVariants": ["low"], "defaultEffort": "low"})
+        ));
+        assert!(!check(json!({"defaultEffort": "ultra"})));
+        assert!(!check(json!({"effortVariants": "high"})));
+        assert!(!check(json!("m")));
     }
 
     #[test]
