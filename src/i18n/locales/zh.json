@@ -6016,9 +6016,9 @@
   },
   "claudeDesktopAccounts": {
     "busyHint": "另一个 Claude Desktop 账号操作正在进行，请稍后再试。",
-    "help": "Claude Desktop 的官方登录（macOS）。Desktop 只有一个登录槽位，CC Switch 不能替它登录，只能收录它当前登着的账号，或让它退出登录、你登录另一个账号后自动收录。要用哪个号：在 Claude Desktop 供应商页给官方卡绑定账号，启用这张卡时 Desktop 会重启到那个号，Code 页的会话、归档状态、定时任务和工作区预设会一并同步过去。账号保存在 ~/.claude-acc，与 claude-acc / ai-usagebar 共用，每次切换前都会写一份回滚归档。",
+    "help": "Claude Desktop 的官方登录（macOS）。Desktop 只有一个登录槽位，CC Switch 不能替它登录，只能收录它当前登着的账号，或让它退出登录、你登录另一个账号后自动收录。收录后每个账号会自动在 Claude Desktop 供应商页生成一张官方卡，启用哪张，Desktop 就重启到哪个号，Code 页的会话、归档状态、定时任务和工作区预设会一并同步过去。账号保存在 ~/.claude-acc，与 claude-acc / ai-usagebar 共用，每次切换前都会写一份回滚归档。",
     "statusFailed": "无法读取 Claude Desktop 账号，请重试。",
-    "empty": "还没有 Claude Desktop 账号。点「添加账号」收录 Desktop 当前登录的账号。",
+    "empty": "还没有 Claude Desktop 账号。点「添加账号」收录 Desktop 当前登录的账号，供应商页会自动出现它的卡片。",
     "add": "登录另一个账号",
     "addDescription": "Claude Desktop 会退出当前登录并重新打开（正在进行的对话会被中断）。在 Desktop 里登录另一个账号后，CC Switch 会自动收录它（以邮箱命名），并把本机已有的工作区同步过去。当前账号的登录会先存好，随时可以切回来。",
     "startLogin": "开始",
@@ -6029,8 +6029,8 @@
     "addedOn": "{{date}}收录",
     "incomplete": "不完整",
     "incompleteHint": "缺少保存的登录或浏览器状态，请删除后重新添加",
-    "removeActiveHint": "Desktop 正在用这个号，先启用绑定了别的账号的官方卡",
-    "removeNote": "只删除 CC Switch 保存的登录，不会让 Claude Desktop 退出登录，也不删除任何会话。",
+    "removeActiveHint": "Desktop 正在用这个号，先启用别的账号的卡片",
+    "removeNote": "它在供应商页的卡片会一起移除。不会让 Claude Desktop 退出登录，也不删除任何会话。",
     "sync": "同步工作区",
     "syncHint": "切换账号时会自动同步 Code 页的会话、定时任务和工作区预设；也可以手动同步到当前账号。",
     "syncConfirm": "把所有已收录账号的 Code 会话、归档状态、定时任务和工作区预设合并到 Desktop 当前登录的账号。只增不删。",
@@ -6055,10 +6055,6 @@
       "waitingOrg": "在 Claude Desktop 里打开一次 Code 页可以加快识别；最多等 1 分钟。",
       "saving": "Claude Desktop 会再重启一次。"
     },
-    "loginMethod": "登录方式",
-    "loginMethodHint": "绑定账号后，启用这张卡时 Claude Desktop 会重启到这个账号，并同步 Code 页的工作区。",
-    "followCurrent": "沿用 Claude Desktop 现在的登录",
-    "manageAccounts": "管理账号…",
     "missing": "不在这台电脑上的账号",
     "accountWord": "Claude Desktop 账号"
   }

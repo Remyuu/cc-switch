@@ -390,6 +390,25 @@ describe("ClaudeDesktopProviderForm", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("绑号的官方卡不能在表单里换账号，保存时保留绑定", async () => {
+    const authBinding = {
+      source: "managed_account" as const,
+      authProvider: "claude_desktop",
+      accountId: "acct-uuid",
+    };
+    const { onSubmit } = renderForm({
+      name: "Claude Desktop Official (me@example.com)",
+      settingsConfig: { env: {} },
+      category: "official",
+      meta: { authBinding },
+    });
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0].meta.authBinding).toEqual(authBinding);
+  });
+
   it("新建自定义供应商默认使用直连并显示模型列表", () => {
     renderForm(undefined);
 

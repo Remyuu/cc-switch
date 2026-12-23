@@ -69,9 +69,18 @@ pub(super) async fn sync_saved_accounts<R: tauri::Runtime>(
                 None,
                 adopt_unbound_official,
             )?;
+        let followed = app_type == AppType::ClaudeDesktop
+            && crate::services::claude_desktop_account::cards::reconcile_current_card(
+                &db,
+                adopt_unbound_official,
+            )?;
         Ok((
             accounts,
-            created + usize::from(released) + usize::from(native) + usize::from(reconciled),
+            created
+                + usize::from(released)
+                + usize::from(native)
+                + usize::from(reconciled)
+                + usize::from(followed),
         ))
     })
     .await
@@ -200,6 +209,11 @@ pub(super) async fn collect_saved_official_accounts<R: tauri::Runtime>(
                 })
                 .collect()
         }
+        AppType::ClaudeDesktop => tokio::task::spawn_blocking(
+            crate::services::claude_desktop_account::cards::saved_accounts,
+        )
+        .await
+        .ok()??,
         _ => Vec::new(),
     };
     Some(accounts)
@@ -273,5 +287,97 @@ mod tests {
                 .unwrap()
                 .is_empty());
         });
+    }
+
+    /// Claude Desktop：建卡、「使用中」跟着登录走、当前登着的号删不掉、删号连卡一起删。
+    #[test]
+    #[serial_test::serial]
+    fn claude_desktop_accounts_get_cards_that_follow_the_login_and_removal() {
+        use crate::commands::auth::remove_account_and_cards;
+        use crate::services::provider::official_account_cards::official_account_card_id;
+
+        let home = TestHome::new();
+        let home = home.path();
+        let desktop = home.join("Library/Application Support/Claude");
+        let profile = |label: &str| home.join(".claude-acc/profiles").join(label);
+        let sign_in = |account: &str| {
+            std::fs::create_dir_all(&desktop).unwrap();
+            std::fs::write(
+                desktop.join("config.json"),
+                serde_json::json!({"lastKnownAccountUuid": account, "oauth:tokenCacheV2": "x"})
+                    .to_string(),
+            )
+            .unwrap();
+        };
+        for id in ["alice", "bob"] {
+            std::fs::create_dir_all(profile(id)).unwrap();
+            std::fs::write(
+                profile(id).join("meta.json"),
+                serde_json::json!({"accountUuid": id, "email": format!("{id}@example.com")})
+                    .to_string(),
+            )
+            .unwrap();
+        }
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        state.db.init_default_official_providers().unwrap();
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let desktop_app = AppType::ClaudeDesktop;
+        let [alice, bob] = ["alice", "bob"].map(|id| official_account_card_id(&desktop_app, id));
+        let current = || {
+            crate::mode::current::provider_for(
+                &state.db,
+                &AppType::ClaudeDesktop,
+                crate::mode::current::Purpose::Direct,
+            )
+            .unwrap()
+        };
+        let sync = || {
+            tauri::async_runtime::block_on(sync_saved_accounts(
+                app.handle(),
+                &state,
+                &AppType::ClaudeDesktop,
+                None,
+                false,
+            ))
+            .unwrap()
+            .1
+        };
+        let remove = |id: &str| {
+            tauri::async_runtime::block_on(remove_account_and_cards(
+                app.handle(),
+                &state,
+                &AppType::ClaudeDesktop,
+                id,
+            ))
+        };
+
+        sign_in("alice");
+        assert_eq!(sync(), 2);
+        let cards = state.db.get_all_providers(&desktop_app).unwrap();
+        assert_eq!(
+            cards[&alice].name,
+            "Claude Desktop Official (alice@example.com)"
+        );
+        crate::settings::set_current_provider(&desktop_app, Some(&alice)).unwrap();
+        assert_eq!(sync(), 0);
+
+        // 登着的号删不掉，而且什么都没动
+        assert!(remove("alice").is_err());
+        assert_eq!(current().as_deref(), Some(alice.as_str()));
+        assert!(state.db.provider_exists(&alice, &desktop_app).unwrap());
+        assert!(profile("alice").exists());
+
+        // Desktop 里换成 bob：「使用中」跟过去，alice 就能删了，卡片一起删
+        sign_in("bob");
+        assert_eq!(sync(), 1);
+        assert_eq!(current().as_deref(), Some(bob.as_str()));
+        remove("alice").unwrap();
+        assert!(!profile("alice").exists());
+        assert!(!state.db.provider_exists(&alice, &desktop_app).unwrap());
+        assert!(profile("bob").exists());
+        assert_eq!(current().as_deref(), Some(bob.as_str()));
+        assert_eq!(sync(), 0);
     }
 }

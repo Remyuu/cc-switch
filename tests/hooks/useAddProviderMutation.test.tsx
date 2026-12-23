@@ -145,8 +145,7 @@ describe("useAddProviderMutation", () => {
       iconColor: "#D4915D",
       createdAt: 123,
     };
-    // 第一次读：内置官方卡被删掉了；恢复后再读到它
-    apiMocks.getAll.mockResolvedValueOnce({}).mockResolvedValueOnce({
+    apiMocks.getAll.mockResolvedValueOnce({
       "claude-desktop-official": seedProvider,
     });
     const { wrapper } = createWrapper();
@@ -178,8 +177,8 @@ describe("useAddProviderMutation", () => {
   });
 
   it("reports the existing Claude Desktop official provider instead of a false 'added'", async () => {
-    // 这个 fork 里内置官方卡还在时会另建一张（每张绑一个 Desktop 账号）；只有它看起来不在、
-    // 恢复时却发现已经有了（ensure* 返回 false，没插入新行），才按上游的做法提示「已存在」。
+    // The official provider is seeded once per database, so ensure* returns
+    // false (no new row inserted). Adding it again must NOT claim success.
     apiMocks.ensureClaudeDesktopOfficialProvider.mockResolvedValueOnce(false);
     const seedProvider: Provider = {
       id: "claude-desktop-official",
@@ -187,7 +186,7 @@ describe("useAddProviderMutation", () => {
       settingsConfig: { env: {} },
       category: "official",
     };
-    apiMocks.getAll.mockResolvedValueOnce({}).mockResolvedValueOnce({
+    apiMocks.getAll.mockResolvedValueOnce({
       "claude-desktop-official": seedProvider,
     });
     const { wrapper } = createWrapper();
@@ -243,70 +242,6 @@ describe("useAddProviderMutation", () => {
     expect(added.alreadyExisted).toBe(true);
     expect(toastMocks.success).not.toHaveBeenCalled();
     expect(toastMocks.info).toHaveBeenCalledTimes(1);
-  });
-
-  it("adds another Claude Desktop official card when the built-in one exists", async () => {
-    apiMocks.getAll.mockResolvedValueOnce({
-      "claude-desktop-official": {
-        id: "claude-desktop-official",
-        name: "Claude Desktop Official",
-        settingsConfig: { env: {} },
-        category: "official",
-      },
-    });
-    const { wrapper } = createWrapper();
-    const { result } = renderHook(
-      () => useAddProviderMutation("claude-desktop"),
-      { wrapper },
-    );
-
-    const added = await act(async () =>
-      result.current.mutateAsync({
-        name: "Claude Desktop Official",
-        settingsConfig: { env: {} },
-        category: "official",
-        ensureClaudeDesktopOfficialSeed: true,
-      }),
-    );
-
-    expect(apiMocks.ensureClaudeDesktopOfficialProvider).not.toHaveBeenCalled();
-    expect(apiMocks.add).toHaveBeenCalledTimes(1);
-    expect(added.provider.id).toBe("generated-uuid");
-    expect(added.alreadyExisted).toBe(false);
-  });
-
-  it("keeps the Desktop account binding when adding a bound official card", async () => {
-    apiMocks.getAll.mockResolvedValueOnce({});
-    const { wrapper } = createWrapper();
-    const { result } = renderHook(
-      () => useAddProviderMutation("claude-desktop"),
-      { wrapper },
-    );
-    const meta = {
-      authBinding: {
-        source: "managed_account" as const,
-        authProvider: "claude_desktop",
-        accountId: "acct-uuid",
-      },
-    };
-
-    await act(async () =>
-      result.current.mutateAsync({
-        name: "Work",
-        settingsConfig: { env: {} },
-        category: "official",
-        meta,
-        ensureClaudeDesktopOfficialSeed: true,
-      }),
-    );
-
-    expect(apiMocks.ensureClaudeDesktopOfficialProvider).not.toHaveBeenCalled();
-    expect(apiMocks.add).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "generated-uuid", meta }),
-      "claude-desktop",
-      undefined,
-      undefined,
-    );
   });
 
   it("adds a managed Codex account as a separate official card", async () => {

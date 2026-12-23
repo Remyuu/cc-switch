@@ -15,6 +15,7 @@ export const OFFICIAL_AUTH_TARGET_BY_APP: Partial<
   codebuddy: "codebuddy_oauth",
   kimi: "kimi_oauth",
   dsh: "dsh_account",
+  "claude-desktop": "claude_desktop",
 };
 
 const APP_ID_BY_AUTH_TARGET: Record<AuthCenterTarget, AppId> = {
@@ -51,6 +52,10 @@ export function officialAuthTargetForPreset(
     return null;
   }
   if (target === "claude_official" && claudeBlockedByWsl) {
+    return null;
+  }
+  // Desktop 的多账号只在 macOS 上有；其他平台照旧保存内置的官方卡
+  if (target === "claude_desktop" && !isMac()) {
     return null;
   }
   if (target === "codex_oauth") {

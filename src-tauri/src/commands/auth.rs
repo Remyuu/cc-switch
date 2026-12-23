@@ -19,14 +19,12 @@ use crate::services::claude_account::ClaudeAccount;
 use crate::services::codebuddy_account::CodebuddyAccount;
 use crate::services::provider::agy_direct;
 use crate::services::provider::official_account_cards::{
-    AUTH_PROVIDER_AGY_OAUTH, AUTH_PROVIDER_CLAUDE_OFFICIAL, AUTH_PROVIDER_CODEBUDDY_OAUTH,
-    AUTH_PROVIDER_CODEX_OAUTH, AUTH_PROVIDER_GITHUB_COPILOT, AUTH_PROVIDER_WORKBUDDY_ACCOUNT,
-    AUTH_PROVIDER_XAI_OAUTH,
+    AUTH_PROVIDER_AGY_OAUTH, AUTH_PROVIDER_CLAUDE_DESKTOP, AUTH_PROVIDER_CLAUDE_OFFICIAL,
+    AUTH_PROVIDER_CODEBUDDY_OAUTH, AUTH_PROVIDER_CODEX_OAUTH, AUTH_PROVIDER_GITHUB_COPILOT,
+    AUTH_PROVIDER_WORKBUDDY_ACCOUNT, AUTH_PROVIDER_XAI_OAUTH,
 };
 use crate::services::workbuddy_account::WorkBuddyAccount;
 use crate::store::AppState;
-
-const AUTH_PROVIDER_CLAUDE_DESKTOP: &str = crate::services::claude_desktop_account::AUTH_PROVIDER;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ManagedAuthAccount {
@@ -813,8 +811,16 @@ pub async fn auth_get_status(
                 accounts: accounts.into_iter().map(map_claude_account).collect(),
             })
         }
-        // 「默认账号」是 Claude Desktop 现在登着的那个号
+        // 「默认账号」是 Claude Desktop 现在登着的那个号；顺手补建卡片、对齐「使用中」
         AUTH_PROVIDER_CLAUDE_DESKTOP => {
+            crate::commands::official_cards_sync::sync_official_cards_and_emit(
+                &app,
+                app_state.inner(),
+                &AppType::ClaudeDesktop,
+                None,
+                false,
+            )
+            .await;
             let accounts = claude_desktop_accounts().await?;
             Ok(ManagedAuthStatus {
                 provider: auth_provider.to_string(),
@@ -839,19 +845,6 @@ pub async fn auth_remove_account(
     account_id: String,
     app_state: State<'_, AppState>,
 ) -> Result<(), String> {
-    // Claude Desktop 不在自动建卡的应用里（卡片由用户自己加、自己绑）：只删 CC Switch 里的档案，
-    // 不替 Desktop 登出，也不动卡片；当前登着的号不能删
-    if auth_provider == AUTH_PROVIDER_CLAUDE_DESKTOP {
-        let result = tokio::task::spawn_blocking(move || {
-            crate::services::claude_desktop_account::ClaudeDesktopAccountManager::global()
-                .remove(&account_id)
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        crate::tray::schedule_tray_status_check(&app);
-        return result;
-    }
     let app_type =
         crate::services::provider::official_account_cards::app_for_auth_provider(&auth_provider)
             .ok_or_else(|| format!("Unsupported auth provider: {auth_provider}"))?;
@@ -881,6 +874,11 @@ pub(crate) async fn remove_account_and_cards<R: tauri::Runtime>(
             "This account isn't on this computer",
         )
         .to_string());
+    }
+    // Desktop 现在登着的号不能删，要在移走「使用中」之前就拒绝
+    if *app == AppType::ClaudeDesktop {
+        crate::services::claude_desktop_account::ClaudeDesktopAccountManager::global()
+            .ensure_removable(account_id)?;
     }
     let prepare_state = state.clone();
     let target_app = app.clone();
@@ -947,6 +945,16 @@ pub(crate) async fn remove_account_and_cards<R: tauri::Runtime>(
                 .0
                 .remove(account_id)
                 .await?
+        }
+        // 只删 CC Switch 里的档案，不替 Desktop 登出
+        AppType::ClaudeDesktop => {
+            let id = account_id.to_owned();
+            tokio::task::spawn_blocking(move || {
+                crate::services::claude_desktop_account::ClaudeDesktopAccountManager::global()
+                    .remove(&id)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
         }
         _ => unreachable!("official account app"),
     }

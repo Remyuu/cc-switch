@@ -6016,9 +6016,9 @@
   },
   "claudeDesktopAccounts": {
     "busyHint": "Eine andere Claude Desktop-Kontoaktion läuft gerade. Versuche es gleich noch einmal.",
-    "help": "Die offizielle Anmeldung von Claude Desktop (macOS). Desktop hat nur einen Anmeldeplatz, und CC Switch kann sich nicht für Desktop anmelden: Es kann das Konto speichern, mit dem Desktop angemeldet ist, oder Desktop abmelden und das nächste Konto speichern, mit dem du dich anmeldest. Welches Konto genutzt wird, legst du fest, indem du es auf der Claude Desktop-Anbieterseite an eine offizielle Karte bindest. Beim Aktivieren dieser Karte startet Desktop mit diesem Konto neu, und Sitzungen, Archivstatus, Routinen und Arbeitsbereich-Vorlagen des Code-Tabs werden synchronisiert. Konten liegen in ~/.claude-acc, gemeinsam mit claude-acc / ai-usagebar; vor jedem Wechsel wird ein Rücksicherungsarchiv geschrieben.",
+    "help": "Die offizielle Anmeldung von Claude Desktop (macOS). Desktop hat nur einen Anmeldeplatz, und CC Switch kann sich nicht für Desktop anmelden: Es kann das Konto speichern, mit dem Desktop angemeldet ist, oder Desktop abmelden und das nächste Konto speichern, mit dem du dich anmeldest. Jedes gespeicherte Konto erhält auf der Claude Desktop-Anbieterseite automatisch eine eigene offizielle Karte. Beim Aktivieren einer Karte startet Desktop mit diesem Konto neu, und Sitzungen, Archivstatus, Routinen und Arbeitsbereich-Vorlagen des Code-Tabs werden synchronisiert. Konten liegen in ~/.claude-acc, gemeinsam mit claude-acc / ai-usagebar; vor jedem Wechsel wird ein Rücksicherungsarchiv geschrieben.",
     "statusFailed": "Claude Desktop-Konten konnten nicht gelesen werden. Versuche es erneut.",
-    "empty": "Noch keine Claude Desktop-Konten. Klicke auf „Konto hinzufügen“, um das Konto zu speichern, mit dem Desktop angemeldet ist.",
+    "empty": "Noch keine Claude Desktop-Konten. Klicke auf „Konto hinzufügen“, um das Konto zu speichern, mit dem Desktop angemeldet ist; seine Karte erscheint dann auf der Anbieterseite.",
     "add": "Mit einem anderen Konto anmelden",
     "addDescription": "Claude Desktop meldet sich ab und öffnet sich neu (laufende Gespräche werden unterbrochen). Sobald du dich dort mit einem anderen Konto anmeldest, speichert CC Switch es automatisch (benannt nach der E-Mail) und überträgt den vorhandenen Arbeitsbereich dieses Macs. Die aktuelle Anmeldung wird vorher gespeichert, du kannst jederzeit zurückwechseln.",
     "startLogin": "Starten",
@@ -6029,8 +6029,8 @@
     "addedOn": "Gespeichert am {{date}}",
     "incomplete": "Unvollständig",
     "incompleteHint": "Gespeicherte Anmeldung oder Browserstatus fehlt. Entferne das Konto und füge es erneut hinzu",
-    "removeActiveHint": "Desktop nutzt dieses Konto. Aktiviere zuerst eine offizielle Karte, die an ein anderes Konto gebunden ist",
-    "removeNote": "Nur die von CC Switch gespeicherte Anmeldung wird entfernt. Claude Desktop wird nicht abgemeldet und keine Sitzungen werden gelöscht.",
+    "removeActiveHint": "Desktop nutzt dieses Konto. Aktiviere zuerst die Karte eines anderen Kontos",
+    "removeNote": "Seine Karte auf der Anbieterseite wird ebenfalls entfernt. Claude Desktop wird nicht abgemeldet und keine Sitzungen werden gelöscht.",
     "sync": "Arbeitsbereich synchronisieren",
     "syncHint": "Ein Kontowechsel synchronisiert Sitzungen, Routinen und Arbeitsbereich-Vorlagen des Code-Tabs automatisch. Du kannst auch manuell in das aktuelle Konto synchronisieren.",
     "syncConfirm": "Führt Code-Sitzungen, Archivstatus, Routinen und Arbeitsbereich-Vorlagen aller gespeicherten Konten in das Konto zusammen, mit dem Desktop angemeldet ist. Es wird nichts gelöscht.",
@@ -6055,10 +6055,6 @@
       "waitingOrg": "Den Code-Tab in Claude Desktop einmal zu öffnen beschleunigt das; es wird bis zu 1 Minute gewartet.",
       "saving": "Claude Desktop startet noch einmal neu."
     },
-    "loginMethod": "Anmeldung",
-    "loginMethodHint": "Mit gebundenem Konto startet Claude Desktop beim Aktivieren dieser Karte mit diesem Konto neu und synchronisiert den Arbeitsbereich des Code-Tabs.",
-    "followCurrent": "Aktuelle Anmeldung von Claude Desktop beibehalten",
-    "manageAccounts": "Konten verwalten…",
     "missing": "Konto nicht auf diesem Computer",
     "accountWord": "Claude Desktop-Konto"
   }

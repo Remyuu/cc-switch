@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use tauri::Manager;
+
+use crate::app_config::AppType;
 use crate::services::claude_desktop_account::{
     ClaudeDesktopAccountManager, DesktopLiveState, ImportOutcome, WorkspaceReport,
 };
@@ -36,20 +39,40 @@ pub async fn claude_desktop_account_live_state() -> Result<DesktopLiveState, Str
     blocking(|manager| Ok(manager.live_state())).await
 }
 
+/// 收录了账号：补上它的官方卡，并把「使用中」对齐到 Desktop 现在登着的号。
+async fn sync_cards(app: &tauri::AppHandle) {
+    super::official_cards_sync::sync_official_cards_and_emit(
+        app,
+        app.state::<AppState>().inner(),
+        &AppType::ClaudeDesktop,
+        None,
+        true,
+    )
+    .await;
+    crate::tray::schedule_tray_status_check(app);
+}
+
 /// 收录 Desktop 当前登录的账号（已收录的直接返回）。Desktop 会短暂重启。
 #[tauri::command]
-pub async fn claude_desktop_account_import_current() -> Result<ImportOutcome, String> {
-    manager()
+pub async fn claude_desktop_account_import_current(
+    app: tauri::AppHandle,
+) -> Result<ImportOutcome, String> {
+    let outcome = manager()
         .import_current()
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    sync_cards(&app).await;
+    Ok(outcome)
 }
 
 /// 登录另一个账号：Desktop 退出登录后重新打开，用户登录后自动收录；进度看 live state。
 #[tauri::command]
-pub async fn claude_desktop_account_capture_start() -> Result<(), String> {
+pub async fn claude_desktop_account_capture_start(app: tauri::AppHandle) -> Result<(), String> {
     let manager = manager();
-    tokio::task::spawn_blocking(move || manager.start_capture())
+    let on_saved = move || {
+        tauri::async_runtime::spawn(async move { sync_cards(&app).await });
+    };
+    tokio::task::spawn_blocking(move || manager.start_capture(on_saved))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())

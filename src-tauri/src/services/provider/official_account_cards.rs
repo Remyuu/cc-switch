@@ -8,6 +8,7 @@
 //! - GitHub Copilot CLI (`github_copilot`)
 //! - WorkBuddy (`workbuddy_account`)
 //! - CodeBuddy (`codebuddy_oauth`)
+//! - Claude Desktop (`claude_desktop`)
 //!
 //! Kimi (`kimi_oauth`) already maintains one card per saved account in its native config, and
 //! DeepSeek Harness (`dsh_account`) has a single native account rendered directly via `DshAccountCard`.
@@ -32,6 +33,8 @@ pub(crate) const AUTH_PROVIDER_AGY_OAUTH: &str = "agy_oauth";
 pub(crate) const AUTH_PROVIDER_GITHUB_COPILOT: &str = "github_copilot";
 pub(crate) const AUTH_PROVIDER_WORKBUDDY_ACCOUNT: &str = "workbuddy_account";
 pub(crate) const AUTH_PROVIDER_CODEBUDDY_OAUTH: &str = "codebuddy_oauth";
+pub(crate) const AUTH_PROVIDER_CLAUDE_DESKTOP: &str =
+    crate::services::claude_desktop_account::AUTH_PROVIDER;
 
 /// Canonical mapping between supported app types and their Auth Center official providers.
 pub(crate) const OFFICIAL_CARD_APPS: &[(AppType, &str)] = &[
@@ -42,6 +45,7 @@ pub(crate) const OFFICIAL_CARD_APPS: &[(AppType, &str)] = &[
     (AppType::Copilot, AUTH_PROVIDER_GITHUB_COPILOT),
     (AppType::WorkBuddy, AUTH_PROVIDER_WORKBUDDY_ACCOUNT),
     (AppType::Codebuddy, AUTH_PROVIDER_CODEBUDDY_OAUTH),
+    (AppType::ClaudeDesktop, AUTH_PROVIDER_CLAUDE_DESKTOP),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +92,7 @@ pub(crate) fn is_official_for_app(app_type: &AppType, provider: &Provider) -> bo
         AppType::Copilot => copilot_direct::is_official(provider),
         AppType::WorkBuddy => crate::workbuddy_config::is_official_provider(provider),
         AppType::Codebuddy => crate::codebuddy_config::is_official_provider(provider),
+        AppType::ClaudeDesktop => crate::claude_desktop_config::is_official_provider(provider),
         _ => false,
     }
 }
@@ -193,7 +198,7 @@ fn build_official_card(
                     None,
                 )
             }
-            AppType::GrokBuild => {
+            AppType::GrokBuild | AppType::ClaudeDesktop => {
                 let (name, settings_config, website_url, icon, icon_color) =
                     seed_card_defaults(app_type, &suffix);
                 (

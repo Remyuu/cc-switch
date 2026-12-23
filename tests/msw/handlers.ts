@@ -575,6 +575,10 @@ export const handlers = [
     },
   ),
   http.post(`${TAURI_ENDPOINT}/open_prompt_folder`, () => success(true)),
+  http.post(`${TAURI_ENDPOINT}/get_claude_desktop_default_routes`, () =>
+    success([]),
+  ),
+
   http.post(`${TAURI_ENDPOINT}/get_claude_desktop_status`, () =>
     success({
       supported: true,

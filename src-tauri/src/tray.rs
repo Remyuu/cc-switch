@@ -1812,6 +1812,7 @@ struct TrayAccountLabels {
     agy: HashMap<String, String>,
     workbuddy: HashSet<String>,
     codebuddy: HashSet<String>,
+    claude_desktop: HashMap<String, String>,
 }
 
 impl TrayAccountLabels {
@@ -1824,6 +1825,7 @@ impl TrayAccountLabels {
             AppType::Copilot => self.copilot.labels.contains_key(id),
             AppType::WorkBuddy => self.workbuddy.contains(id),
             AppType::Codebuddy => self.codebuddy.contains(id),
+            AppType::ClaudeDesktop => self.claude_desktop.contains_key(id),
             _ => false,
         }
     }
@@ -1842,6 +1844,11 @@ impl TrayAccountLabels {
             ),
             workbuddy: crate::services::workbuddy_account::account_ids_on_disk(data_dir),
             codebuddy: crate::services::codebuddy_account::account_ids_on_disk(data_dir),
+            claude_desktop: crate::services::claude_desktop_account::cards::saved_accounts()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|account| (account.id, account.login))
+                .collect(),
             agy: crate::services::agy_account::last_known_status()
                 .map(|status| {
                     status
@@ -1918,6 +1925,12 @@ fn provider_account_label(
         if let Some(id) = crate::services::provider::grok_direct::bound_account(provider) {
             return accounts.xai.resolve(Some(&id), false).map(str::to_string);
         }
+    }
+    if let Some(id) = (*app == AppType::ClaudeDesktop)
+        .then(|| crate::services::claude_desktop_account::bound_account(provider))
+        .flatten()
+    {
+        return accounts.claude_desktop.get(&id).cloned();
     }
     if *app == AppType::Agy {
         // 只在绑了号时显示该号；没绑的跟随 agy 当前登录，不猜是哪个号

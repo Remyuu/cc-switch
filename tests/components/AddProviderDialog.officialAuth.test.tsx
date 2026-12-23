@@ -58,6 +58,11 @@ describe("AddProviderDialog official presets route directly to Auth Center", () 
       expectedTarget: "claude_official",
     },
     {
+      appId: "claude-desktop",
+      presetButton: /Claude Desktop Official/,
+      expectedTarget: "claude_desktop",
+    },
+    {
       appId: "grokbuild",
       presetButton: /Grok Official/,
       expectedTarget: "xai_oauth",

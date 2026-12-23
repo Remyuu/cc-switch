@@ -1,17 +1,7 @@
-import React from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { authApi } from "@/lib/api";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { CLAUDE_DESKTOP_AUTH_PROVIDER } from "@/lib/api/claudeDesktopAccounts";
 import { resolveManagedAccountId } from "@/lib/authBinding";
 import { useClaudeDesktopAccountQuota } from "@/lib/query/subscription";
@@ -50,106 +40,6 @@ export function boundClaudeDesktopAccountId(
       provider.meta,
       CLAUDE_DESKTOP_AUTH_PROVIDER,
     )?.trim() || null
-  );
-}
-
-const DEFAULT_LOGIN = "__current__";
-const MANAGE_ACCOUNTS = "__manage__";
-
-/**
- * Claude Desktop 官方卡的「登录方式」：沿用 Desktop 现在的登录，或绑一个收录过的账号。
- * 绑了账号的卡启用时，CC Switch 会把 Desktop 切到这个号（Desktop 会重启）。
- */
-export function ClaudeDesktopAccountSelect({
-  value,
-  onChange,
-  onManageAccounts,
-}: {
-  value: string | null;
-  onChange: (accountId: string | null) => void;
-  onManageAccounts?: () => void;
-}) {
-  const { t } = useTranslation();
-  const { data } = useClaudeDesktopAccounts();
-  if (!isMac()) return null;
-  const accounts = data?.accounts ?? [];
-  const selected = accounts.find((account) => account.id === value);
-  const missing = value !== null && !selected;
-  const followLabel = t("claudeDesktopAccounts.followCurrent");
-  const missingLabel = t("claudeDesktopAccounts.missing");
-  const label = t("claudeDesktopAccounts.loginMethod");
-  const itemClass =
-    "min-w-0 overflow-hidden py-2 pl-6 [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:overflow-hidden";
-
-  return (
-    <div className="space-y-2.5">
-      <Label className="text-sm font-medium text-fg-1">{label}</Label>
-      <Select
-        value={value ?? DEFAULT_LOGIN}
-        onValueChange={(next) => {
-          if (!next) return;
-          if (next === MANAGE_ACCOUNTS) {
-            onManageAccounts?.();
-            return;
-          }
-          onChange(next === DEFAULT_LOGIN ? null : next);
-        }}
-      >
-        <SelectTrigger
-          className="h-10 min-w-0 rounded-lg bg-surface px-3 shadow-sm"
-          aria-label={label}
-        >
-          <span
-            className="min-w-0 flex-1 truncate text-left text-sm font-medium tracking-tight"
-            title={selected?.login}
-          >
-            <SelectValue>
-              {value === null
-                ? followLabel
-                : (selected?.login ?? (data ? missingLabel : undefined))}
-            </SelectValue>
-          </span>
-        </SelectTrigger>
-        <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)]">
-          <SelectItem value={DEFAULT_LOGIN} className={itemClass}>
-            {followLabel}
-          </SelectItem>
-          {accounts.map((account) => (
-            <React.Fragment key={account.id}>
-              <SelectSeparator className="mx-2 my-0 bg-border/60" />
-              <SelectItem
-                value={account.id}
-                disabled={account.requires_reauth}
-                className={itemClass}
-              >
-                <span
-                  className="min-w-0 truncate text-sm font-medium leading-5"
-                  title={account.login}
-                >
-                  {account.login}
-                </span>
-              </SelectItem>
-            </React.Fragment>
-          ))}
-          {missing && value && (
-            <SelectItem value={value} className={itemClass}>
-              {missingLabel}
-            </SelectItem>
-          )}
-          {onManageAccounts && (
-            <>
-              <SelectSeparator className="mx-2 my-0 bg-border/60" />
-              <SelectItem value={MANAGE_ACCOUNTS} className={itemClass}>
-                {t("claudeDesktopAccounts.manageAccounts")}
-              </SelectItem>
-            </>
-          )}
-        </SelectContent>
-      </Select>
-      <p className="m-0 text-caption text-fg-2">
-        {t("claudeDesktopAccounts.loginMethodHint")}
-      </p>
-    </div>
   );
 }
 

@@ -6016,9 +6016,9 @@
   },
   "claudeDesktopAccounts": {
     "busyHint": "另一個 Claude Desktop 帳號操作正在進行，請稍後再試。",
-    "help": "Claude Desktop 的官方登入（macOS）。Desktop 只有一個登入槽位，CC Switch 無法替它登入，只能收錄它目前登入的帳號，或讓它登出、你登入另一個帳號後自動收錄。要用哪個帳號：在 Claude Desktop 供應商頁替官方卡綁定帳號，啟用這張卡時 Desktop 會重新啟動到那個帳號，Code 頁的工作階段、封存狀態、排程任務和工作區預設會一併同步過去。帳號儲存在 ~/.claude-acc，與 claude-acc / ai-usagebar 共用，每次切換前都會寫一份回復封存檔。",
+    "help": "Claude Desktop 的官方登入（macOS）。Desktop 只有一個登入槽位，CC Switch 無法替它登入，只能收錄它目前登入的帳號，或讓它登出、你登入另一個帳號後自動收錄。收錄後每個帳號會自動在 Claude Desktop 供應商頁產生一張官方卡，啟用哪張，Desktop 就重新啟動到哪個帳號，Code 頁的工作階段、封存狀態、排程任務和工作區預設會一併同步過去。帳號儲存在 ~/.claude-acc，與 claude-acc / ai-usagebar 共用，每次切換前都會寫一份回復封存檔。",
     "statusFailed": "無法讀取 Claude Desktop 帳號，請重試。",
-    "empty": "還沒有 Claude Desktop 帳號。點「新增帳號」收錄 Desktop 目前登入的帳號。",
+    "empty": "還沒有 Claude Desktop 帳號。點「新增帳號」收錄 Desktop 目前登入的帳號，供應商頁會自動出現它的卡片。",
     "add": "登入另一個帳號",
     "addDescription": "Claude Desktop 會登出目前帳號並重新開啟（進行中的對話會被中斷）。在 Desktop 裡登入另一個帳號後，CC Switch 會自動收錄它（以電子郵件命名），並把本機已有的工作區同步過去。目前帳號的登入會先存好，隨時可以切回來。",
     "startLogin": "開始",
@@ -6029,8 +6029,8 @@
     "addedOn": "{{date}}收錄",
     "incomplete": "不完整",
     "incompleteHint": "缺少已儲存的登入或瀏覽器狀態，請刪除後重新新增",
-    "removeActiveHint": "Desktop 正在使用這個帳號，請先啟用綁定其他帳號的官方卡",
-    "removeNote": "只刪除 CC Switch 儲存的登入，不會讓 Claude Desktop 登出，也不刪除任何工作階段。",
+    "removeActiveHint": "Desktop 正在使用這個帳號，請先啟用其他帳號的卡片",
+    "removeNote": "它在供應商頁的卡片會一併移除。不會讓 Claude Desktop 登出，也不刪除任何工作階段。",
     "sync": "同步工作區",
     "syncHint": "切換帳號時會自動同步 Code 頁的工作階段、排程任務和工作區預設；也可以手動同步到目前帳號。",
     "syncConfirm": "把所有已收錄帳號的 Code 工作階段、封存狀態、排程任務和工作區預設合併到 Desktop 目前登入的帳號。只增不刪。",
@@ -6055,10 +6055,6 @@
       "waitingOrg": "在 Claude Desktop 裡開啟一次 Code 頁可以加快識別；最多等 1 分鐘。",
       "saving": "Claude Desktop 會再重新啟動一次。"
     },
-    "loginMethod": "登入方式",
-    "loginMethodHint": "綁定帳號後，啟用這張卡時 Claude Desktop 會重新啟動到這個帳號，並同步 Code 頁的工作區。",
-    "followCurrent": "沿用 Claude Desktop 目前的登入",
-    "manageAccounts": "管理帳號…",
     "missing": "不在這台電腦上的帳號",
     "accountWord": "Claude Desktop 帳號"
   }

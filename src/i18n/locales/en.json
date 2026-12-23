@@ -6016,9 +6016,9 @@
   },
   "claudeDesktopAccounts": {
     "busyHint": "Another Claude Desktop account action is in progress. Try again in a moment.",
-    "help": "Claude Desktop's official sign-in (macOS). Desktop has a single login slot and CC Switch cannot sign in for it: it can save the account Desktop is signed in to, or sign Desktop out and save the next account you sign in to. To choose an account, bind it to an official card on the Claude Desktop provider page; enabling that card restarts Desktop as that account and syncs the Code tab's sessions, archive state, routines and workspace presets. Accounts are stored in ~/.claude-acc, shared with claude-acc / ai-usagebar, and every switch writes a rollback archive first.",
+    "help": "Claude Desktop's official sign-in (macOS). Desktop has a single login slot and CC Switch cannot sign in for it: it can save the account Desktop is signed in to, or sign Desktop out and save the next account you sign in to. Each saved account gets its own official card on the Claude Desktop provider page; enabling a card restarts Desktop as that account and syncs the Code tab's sessions, archive state, routines and workspace presets. Accounts are stored in ~/.claude-acc, shared with claude-acc / ai-usagebar, and every switch writes a rollback archive first.",
     "statusFailed": "Could not read Claude Desktop accounts. Try again.",
-    "empty": "No Claude Desktop accounts yet. Click Add account to save the account Desktop is signed in to.",
+    "empty": "No Claude Desktop accounts yet. Click Add account to save the account Desktop is signed in to; its card then appears on the provider page.",
     "add": "Sign in to another account",
     "addDescription": "Claude Desktop will sign out and reopen (running conversations are interrupted). After you sign in to another account there, CC Switch saves it automatically (named by email) and syncs this Mac's existing workspace into it. The current sign-in is saved first, so you can switch back at any time.",
     "startLogin": "Start",
@@ -6029,8 +6029,8 @@
     "addedOn": "Saved {{date}}",
     "incomplete": "Incomplete",
     "incompleteHint": "Missing its saved sign-in or browser state. Remove it and add it again",
-    "removeActiveHint": "Desktop is using this account. Enable an official card bound to another account first",
-    "removeNote": "Only the sign-in saved by CC Switch is removed. Claude Desktop is not signed out and no sessions are deleted.",
+    "removeActiveHint": "Desktop is using this account. Enable another account's card first",
+    "removeNote": "Its card on the provider page is removed too. Claude Desktop is not signed out and no sessions are deleted.",
     "sync": "Sync workspace",
     "syncHint": "Switching accounts syncs the Code tab's sessions, routines and workspace presets automatically. You can also sync into the current account by hand.",
     "syncConfirm": "Merge the Code sessions, archive state, routines and workspace presets of every saved account into the account Desktop is signed in to. Nothing is deleted.",
@@ -6055,10 +6055,6 @@
       "waitingOrg": "Opening the Code tab once in Claude Desktop speeds this up; waits up to 1 minute.",
       "saving": "Claude Desktop restarts once more."
     },
-    "loginMethod": "Sign-in",
-    "loginMethodHint": "With an account bound, enabling this card restarts Claude Desktop as that account and syncs the Code tab's workspace.",
-    "followCurrent": "Keep Claude Desktop's current sign-in",
-    "manageAccounts": "Manage accounts…",
     "missing": "Account not on this computer",
     "accountWord": "Claude Desktop account"
   }

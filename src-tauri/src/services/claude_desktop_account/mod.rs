@@ -18,6 +18,7 @@
 //! （<https://github.com/akitaonrails/ai-usagebar>，MIT）互通：用它们保存过的账号这里直接可用。
 
 pub mod app;
+pub(crate) mod cards;
 pub mod merge;
 pub mod token;
 
@@ -379,7 +380,11 @@ impl ClaudeDesktopAccountManager {
     }
 
     /// 全进程共用一个：命令、切卡、托盘都经它，切换和续期才能互斥。
+    /// 测试里每次按当前的临时 HOME 新建，不会互相串、也不会碰到真实的 Desktop 数据。
     pub fn global() -> Arc<Self> {
+        if cfg!(test) {
+            return Arc::new(Self::new(Paths::resolve(), Arc::new(app::DesktopApp)));
+        }
         GLOBAL
             .get_or_init(|| Arc::new(Self::new(Paths::resolve(), Arc::new(app::DesktopApp))))
             .clone()
@@ -548,14 +553,25 @@ impl ClaudeDesktopAccountManager {
         result
     }
 
-    /// 删除这个账号的档案（不能删当前登录的那个：那是唯一一份实时登录）。
-    pub fn remove(&self, account_id: &str) -> Result<(), AppError> {
+    /// 现在能不能删这个账号。删账号要先把「使用中」从它的卡上移走，得在移之前问，免得只做了一半。
+    pub fn ensure_removable(&self, account_id: &str) -> Result<(), AppError> {
         let _guard = self.acquire()?;
+        self.ensure_not_signed_in(account_id)
+    }
+
+    fn ensure_not_signed_in(&self, account_id: &str) -> Result<(), AppError> {
         if active_account(&self.paths).as_deref() == Some(account_id) {
             return Err(err(
                 "不能删除 Claude Desktop 当前登录的账号，请先切换到其他账号",
             ));
         }
+        Ok(())
+    }
+
+    /// 删除这个账号的档案（不能删当前登录的那个：那是唯一一份实时登录）。
+    pub fn remove(&self, account_id: &str) -> Result<(), AppError> {
+        let _guard = self.acquire()?;
+        self.ensure_not_signed_in(account_id)?;
         let doomed: Vec<String> = load_profiles(&self.paths.profiles_dir)
             .into_iter()
             .filter(|p| p.account_uuid == account_id)
@@ -571,8 +587,11 @@ impl ClaudeDesktopAccountManager {
     }
 
     /// 开始添加新账号：Desktop 退出登录后重新打开，等用户登录新账号，再收录（名字用邮箱）。
-    /// 在后台线程里跑，进度看 [`Self::live_state`] 的 `capture`。
-    pub fn start_capture(self: &Arc<Self>) -> Result<(), AppError> {
+    /// 在后台线程里跑，进度看 [`Self::live_state`] 的 `capture`；收录成功后调用 `on_saved`。
+    pub fn start_capture(
+        self: &Arc<Self>,
+        on_saved: impl FnOnce() + Send + 'static,
+    ) -> Result<(), AppError> {
         self.ensure_supported()?;
         if self.live_state().active_unmanaged {
             return Err(err(
@@ -590,8 +609,11 @@ impl ClaudeDesktopAccountManager {
         });
         let manager = self.clone();
         std::thread::spawn(move || {
-            let _guard = guard;
             let outcome = capture_profile(&manager, &manager.capture, &manager.cancel);
+            let saved = matches!(
+                outcome,
+                Ok(CaptureOutcome::Captured { .. } | CaptureOutcome::Refreshed { .. })
+            );
             set_capture(&manager.capture, |c| match outcome {
                 Ok(CaptureOutcome::Captured {
                     account_id,
@@ -616,6 +638,10 @@ impl ClaudeDesktopAccountManager {
                     c.message = Some(error.to_string());
                 }
             });
+            drop(guard);
+            if saved {
+                on_saved();
+            }
         });
         Ok(())
     }
@@ -797,15 +823,10 @@ pub const AUTH_PROVIDER: &str = "claude_desktop";
 
 /// Claude Desktop 官方卡绑定的账号 UUID；没绑（沿用 Desktop 现在的登录）或不是官方卡时为 `None`。
 pub fn bound_account(provider: &crate::provider::Provider) -> Option<String> {
-    if !crate::claude_desktop_config::is_official_provider(provider) {
-        return None;
-    }
-    provider
-        .meta
-        .as_ref()?
-        .managed_account_id_for(AUTH_PROVIDER)
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
+    crate::services::provider::official_account_cards::bound_official_account_id(
+        &crate::app_config::AppType::ClaudeDesktop,
+        provider,
+    )
 }
 
 /// 切到（或重新应用）Claude Desktop 卡片 `target` 时的登录切换，对应 Claude Code 的

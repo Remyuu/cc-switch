@@ -6016,9 +6016,9 @@
   },
   "claudeDesktopAccounts": {
     "busyHint": "Başka bir Claude Desktop hesap işlemi sürüyor. Birazdan tekrar deneyin.",
-    "help": "Claude Desktop'ın resmi oturumu (macOS). Desktop'ın tek bir oturum yuvası vardır ve CC Switch onun yerine oturum açamaz: Desktop'ın oturum açtığı hesabı kaydedebilir ya da Desktop'ın oturumunu kapatıp sonraki açtığınız hesabı otomatik kaydedebilir. Kullanılacak hesabı seçmek için Claude Desktop sağlayıcı sayfasında resmi bir karta bağlayın; o kartı etkinleştirdiğinizde Desktop bu hesapla yeniden başlar ve Code sekmesinin oturumları, arşiv durumu, rutinleri ve çalışma alanı ön ayarları eşitlenir. Hesaplar ~/.claude-acc içinde saklanır ve claude-acc / ai-usagebar ile paylaşılır; her geçişten önce bir geri alma arşivi yazılır.",
+    "help": "Claude Desktop'ın resmi oturumu (macOS). Desktop'ın tek bir oturum yuvası vardır ve CC Switch onun yerine oturum açamaz: Desktop'ın oturum açtığı hesabı kaydedebilir ya da Desktop'ın oturumunu kapatıp sonraki açtığınız hesabı otomatik kaydedebilir. Kaydedilen her hesap için Claude Desktop sağlayıcı sayfasında otomatik olarak resmi bir kart oluşturulur; bir kartı etkinleştirdiğinizde Desktop bu hesapla yeniden başlar ve Code sekmesinin oturumları, arşiv durumu, rutinleri ve çalışma alanı ön ayarları eşitlenir. Hesaplar ~/.claude-acc içinde saklanır ve claude-acc / ai-usagebar ile paylaşılır; her geçişten önce bir geri alma arşivi yazılır.",
     "statusFailed": "Claude Desktop hesapları okunamadı. Tekrar deneyin.",
-    "empty": "Henüz Claude Desktop hesabı yok. Desktop'ın oturum açtığı hesabı kaydetmek için \"Hesap ekle\"ye tıklayın.",
+    "empty": "Henüz Claude Desktop hesabı yok. Desktop'ın oturum açtığı hesabı kaydetmek için \"Hesap ekle\"ye tıklayın; kartı sağlayıcı sayfasında görünür.",
     "add": "Başka bir hesapla oturum aç",
     "addDescription": "Claude Desktop oturumu kapatıp yeniden açılır (devam eden konuşmalar kesilir). Orada başka bir hesapla oturum açtığınızda CC Switch onu otomatik kaydeder (e-postayla adlandırılır) ve bu Mac'teki mevcut çalışma alanını aktarır. Geçerli oturum önce kaydedilir, istediğiniz zaman geri dönebilirsiniz.",
     "startLogin": "Başlat",
@@ -6029,8 +6029,8 @@
     "addedOn": "{{date}} tarihinde kaydedildi",
     "incomplete": "Eksik",
     "incompleteHint": "Kayıtlı oturum veya tarayıcı durumu eksik. Kaldırıp yeniden ekleyin",
-    "removeActiveHint": "Desktop bu hesabı kullanıyor. Önce başka bir hesaba bağlı resmi bir kartı etkinleştirin",
-    "removeNote": "Yalnızca CC Switch'in kaydettiği oturum kaldırılır. Claude Desktop'tan çıkış yapılmaz ve hiçbir oturum silinmez.",
+    "removeActiveHint": "Desktop bu hesabı kullanıyor. Önce başka bir hesabın kartını etkinleştirin",
+    "removeNote": "Sağlayıcı sayfasındaki kartı da kaldırılır. Claude Desktop'tan çıkış yapılmaz ve hiçbir oturum silinmez.",
     "sync": "Çalışma alanını eşitle",
     "syncHint": "Hesap değiştirmek Code sekmesinin oturumlarını, rutinlerini ve çalışma alanı ön ayarlarını otomatik eşitler. Geçerli hesaba elle de eşitleyebilirsiniz.",
     "syncConfirm": "Kayıtlı tüm hesapların Code oturumlarını, arşiv durumunu, rutinlerini ve çalışma alanı ön ayarlarını Desktop'ın oturum açtığı hesapta birleştirir. Hiçbir şey silinmez.",
@@ -6055,10 +6055,6 @@
       "waitingOrg": "Claude Desktop'ta Code sekmesini bir kez açmak bunu hızlandırır; en fazla 1 dakika beklenir.",
       "saving": "Claude Desktop bir kez daha yeniden başlar."
     },
-    "loginMethod": "Oturum",
-    "loginMethodHint": "Bir hesap bağlıyken bu kartı etkinleştirmek Claude Desktop'ı bu hesapla yeniden başlatır ve Code sekmesinin çalışma alanını eşitler.",
-    "followCurrent": "Claude Desktop'ın geçerli oturumunu koru",
-    "manageAccounts": "Hesapları yönet…",
     "missing": "Bu bilgisayarda olmayan hesap",
     "accountWord": "Claude Desktop hesabı"
   }
